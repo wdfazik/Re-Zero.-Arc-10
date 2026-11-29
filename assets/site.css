@@ -530,6 +530,13 @@ body.mode-reader #progress-bar {
   }
 }
 
+
+@media (prefers-reduced-motion: reduce) {
+  .moment-dread.reveal.visible,
+  .moment-dread.reveal.visible::before {
+    animation: none !important;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   #settings-panel[popover] {
     transition-duration: 0.1s;
@@ -1167,6 +1174,58 @@ body.justify-text .inner-fire p {
 }
 
 .moment-shock { --moment-accent: #7a9cc8; }
+
+.moment-dread {
+  --moment-accent: #a8323e;
+  --moment-bg: color-mix(in srgb, #270e15 88%, var(--bg));
+  --moment-border: color-mix(in srgb, #a8323e 62%, transparent);
+  background:
+    linear-gradient(110deg, color-mix(in srgb, #9d2438 18%, transparent), transparent 58%),
+    var(--moment-bg);
+  box-shadow:
+    0 14px 38px rgba(80, 8, 22, 0.2),
+    inset 0 0 32px rgba(135, 20, 42, 0.08);
+}
+.moment-dread::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    linear-gradient(100deg, transparent 0 12%, rgba(190, 48, 62, 0.22) 13% 14%, transparent 15% 100%),
+    radial-gradient(ellipse at 50% 50%, rgba(150, 18, 38, 0.28), transparent 72%);
+}
+.moment-dread > * {
+  position: relative;
+  z-index: 1;
+}
+.moment-dread .moment-text,
+.moment-dread .dialogue-block {
+  text-shadow: 0 0 18px rgba(175, 35, 54, 0.12);
+}
+.moment-dread.reveal.visible {
+  animation: dread-impact 760ms cubic-bezier(.18,.72,.24,1) both;
+}
+.moment-dread.reveal.visible::before {
+  animation: dread-flash 920ms ease-out both;
+}
+@keyframes dread-impact {
+  0% { opacity: 0; transform: translateY(14px) translateX(0) scale(.985); }
+  12% { opacity: 1; transform: translateY(0) translateX(-3px) scale(1.006); }
+  20% { transform: translateX(2px) scale(1.002); }
+  29% { transform: translateX(-1px) scale(1); }
+  42% { transform: translateX(0) scale(1); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes dread-flash {
+  0% { opacity: 0; }
+  10% { opacity: .9; }
+  24% { opacity: .25; }
+  38% { opacity: .5; }
+  100% { opacity: 0; }
+}
 .moment-anger { --moment-accent: #d06a6a; }
 .moment-resolve { --moment-accent: #c8a46a; }
 .moment-heavy { --moment-accent: #8a9ab0; }
@@ -1232,6 +1291,7 @@ body.plain-moments .inner-fire {
   overflow: visible;
 }
 
+body.plain-moments .moment-dread.reveal.visible,
 body.plain-moments .moment::after,
 body.plain-moments .dragon-eye-reveal::after,
 body.plain-moments .return-block::after {
