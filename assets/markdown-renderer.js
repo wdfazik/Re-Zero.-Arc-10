@@ -316,9 +316,9 @@
     const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
     for (const rawLine of lines) {
       const line = rawLine.trim();
-      const match = line.match(/^!\[((?:\\\\\]|[^\]])*)\]\(([^)]+)\)$/);
+      const match = line.match(/^!\\[((?:\\\]|[^\]])*)\]\(([^)]+)\)$/);
       if (!match) continue;
-      const alt = match[1].replace(/\\\\\]/g, ']');
+      const alt = match[1].replace(/\\\]/g, ']');
       const url = match[2].trim();
       if (isSafeImageUrl(url)) illustrations.push({ alt, url });
     }
