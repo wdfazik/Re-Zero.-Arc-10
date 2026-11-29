@@ -11,6 +11,7 @@
   const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   let revealObserver = null;
+  let dreadObserver = null;
   let dragonEyeObserver = null;
   let animEnabled = true;
   let canvasController = null;
@@ -85,7 +86,8 @@
 
   function revealInOrAboveViewport(container = document) {
     const thresholdY = window.innerHeight + 160;
-    const els = container.querySelectorAll('.reveal:not(.visible)');
+    // Dread moments have their own observer with no root margin. Do not reveal them early.
+    const els = container.querySelectorAll('.reveal:not(.visible):not(.moment-dread)');
     els.forEach((el) => {
       if (el.getBoundingClientRect().top <= thresholdY) {
         el.classList.add('visible');
@@ -94,15 +96,57 @@
     });
   }
 
+  function activateDreadWithoutMotion(el) {
+    el.classList.add('visible', 'dread-triggered');
+  }
+
+  function createDreadObserver() {
+    if (dreadObserver) dreadObserver.disconnect();
+    dreadObserver = new IntersectionObserver((entries, observer) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        const el = entry.target;
+        observer.unobserve(el);
+
+        // Start from the first frame after the block has actually entered the viewport.
+        el.classList.add('visible');
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            el.classList.add('dread-triggered');
+          });
+        });
+      });
+    }, {
+      threshold: 0.22,
+      rootMargin: '0px',
+    });
+  }
+
   function observeReveals(container = document) {
-    const els = container.querySelectorAll('.reveal');
+    const els = Array.from(container.querySelectorAll('.reveal'));
+    const dreadEls = els.filter((el) => el.classList.contains('moment-dread'));
+    const regularEls = els.filter((el) => !el.classList.contains('moment-dread'));
+
     if (!isMotionAllowed() || typeof IntersectionObserver === 'undefined') {
-      els.forEach((el) => el.classList.add('visible'));
+      els.forEach((el) => {
+        if (el.classList.contains('moment-dread')) activateDreadWithoutMotion(el);
+        else el.classList.add('visible');
+      });
       return;
     }
+
+    // Dread is deliberately excluded from the shared 160px reveal observer.
+    if (dreadEls.length) {
+      if (!dreadObserver) createDreadObserver();
+      dreadEls.forEach((el) => {
+        if (!el.classList.contains('dread-triggered')) dreadObserver.observe(el);
+      });
+    }
+
+    if (!regularEls.length) return;
     if (!revealObserver) createRevealObserver();
     const thresholdY = window.innerHeight + 160;
-    els.forEach((el) => {
+    regularEls.forEach((el) => {
       if (el.classList.contains('visible')) return;
       if (el.getBoundingClientRect().top <= thresholdY) {
         el.classList.add('visible');
@@ -273,13 +317,21 @@
     dragonEyeObserver.observe(dragonEye);
   }
 
+  function revealAllImmediately() {
+    if (dreadObserver) dreadObserver.disconnect();
+    document.querySelectorAll('.reveal').forEach((el) => {
+      if (el.classList.contains('moment-dread')) activateDreadWithoutMotion(el);
+      else el.classList.add('visible');
+    });
+  }
+
   function setAnimationsEnabled(enabled) {
     animEnabled = enabled;
     if (enabled && isMotionAllowed()) {
       canvasController?.start();
     } else {
       canvasController?.stop();
-      document.querySelectorAll('.reveal').forEach((el) => el.classList.add('visible'));
+      revealAllImmediately();
     }
   }
 
@@ -304,7 +356,7 @@
         canvasController?.start();
       } else {
         canvasController?.stop();
-        document.querySelectorAll('.reveal').forEach((el) => el.classList.add('visible'));
+        revealAllImmediately();
       }
     });
 
