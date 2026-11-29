@@ -804,6 +804,20 @@ window.REZERO_MANIFEST = {
       "subtitle": "«Тавро» Дандон Искар",
       "kanji": "『烙印』ダンドン・イスカール",
       "endLabel": "Конец главы"
+    },
+    {
+      "id": "10-50",
+      "order": 56,
+      "phaseId": "phase-4",
+      "volume": "Том 47",
+      "number": "Глава 50",
+      "badge": "50",
+      "title": "Re:Zero — Арка 10, 50",
+      "headerTitle": "Птенец",
+      "cardTitle": "Птенец",
+      "subtitle": "«Птенец»",
+      "kanji": "雛",
+      "endLabel": "Конец главы"
     }
   ]
 };
