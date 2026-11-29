@@ -310,6 +310,21 @@
     return fallback;
   }
 
+
+  function extractChapterIllustrations(markdown) {
+    const illustrations = [];
+    const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      const match = line.match(/^!\[((?:\\\\\]|[^\]])*)\]\(([^)]+)\)$/);
+      if (!match) continue;
+      const alt = match[1].replace(/\\\\\]/g, ']');
+      const url = match[2].trim();
+      if (isSafeImageUrl(url)) illustrations.push({ alt, url });
+    }
+    return illustrations;
+  }
+
   function renderChapterMarkdown(markdown) {
     const fragment = document.createDocumentFragment();
     const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
@@ -429,4 +444,5 @@
 
   global.ReZeroReader = global.ReZeroReader || {};
   global.ReZeroReader.renderChapterMarkdown = renderChapterMarkdown;
+  global.ReZeroReader.extractChapterIllustrations = extractChapterIllustrations;
 })(window);
