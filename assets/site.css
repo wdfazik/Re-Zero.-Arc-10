@@ -533,8 +533,13 @@ body.mode-reader #progress-bar {
 
 @media (prefers-reduced-motion: reduce) {
   .moment-dread.reveal.visible,
-  .moment-dread.reveal.visible::before {
+  .moment-dread.reveal.visible::before,
+  .moment-dread.reveal.visible .moment-text,
+  .moment-dread.reveal.visible .dialogue-block {
     animation: none !important;
+    filter: none !important;
+    transform: none !important;
+    opacity: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1176,26 +1181,51 @@ body.justify-text .inner-fire p {
 .moment-shock { --moment-accent: #7a9cc8; }
 
 .moment-dread {
-  --moment-accent: #a8323e;
-  --moment-bg: color-mix(in srgb, #270e15 88%, var(--bg));
-  --moment-border: color-mix(in srgb, #a8323e 62%, transparent);
+  --moment-accent: #d11f38;
+  --moment-bg: #1b080e;
+  --moment-border: rgba(209, 31, 56, 0.72);
+  isolation: isolate;
+  padding: 30px 32px 30px 38px;
+  border: 1px solid rgba(226, 47, 69, 0.52);
+  border-left: 5px solid #e02a43;
+  border-radius: 3px 13px 13px 3px;
+  color: #f0d9d8;
   background:
-    linear-gradient(110deg, color-mix(in srgb, #9d2438 18%, transparent), transparent 58%),
-    var(--moment-bg);
+    radial-gradient(ellipse at 92% 8%, rgba(147, 15, 37, 0.42), transparent 44%),
+    radial-gradient(ellipse at 8% 100%, rgba(88, 8, 24, 0.5), transparent 58%),
+    linear-gradient(128deg, #260a12 0%, #16070c 54%, #210811 100%);
   box-shadow:
-    0 14px 38px rgba(80, 8, 22, 0.2),
-    inset 0 0 32px rgba(135, 20, 42, 0.08);
+    0 18px 48px rgba(48, 0, 10, 0.34),
+    0 0 0 1px rgba(255, 75, 91, 0.08),
+    inset 0 1px 0 rgba(255, 180, 180, 0.07),
+    inset 0 0 44px rgba(128, 7, 29, 0.2);
 }
 .moment-dread::before {
   content: '';
   position: absolute;
-  z-index: 0;
+  z-index: -1;
   inset: 0;
   pointer-events: none;
   opacity: 0;
   background:
-    linear-gradient(100deg, transparent 0 12%, rgba(190, 48, 62, 0.22) 13% 14%, transparent 15% 100%),
-    radial-gradient(ellipse at 50% 50%, rgba(150, 18, 38, 0.28), transparent 72%);
+    linear-gradient(105deg, transparent 0 18%, rgba(255, 70, 87, .42) 19%, transparent 20% 100%),
+    repeating-linear-gradient(0deg, transparent 0 5px, rgba(255, 70, 87, .035) 6px, transparent 7px),
+    radial-gradient(ellipse at 50% 50%, rgba(190, 13, 43, .48), transparent 72%);
+}
+.moment-dread::after {
+  content: '✦  DREAD';
+  position: absolute;
+  top: 13px;
+  right: 17px;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  color: #d84a5c;
+  opacity: .78;
+  font-family: 'Cinzel', serif;
+  font-size: 9px;
+  letter-spacing: .28em;
 }
 .moment-dread > * {
   position: relative;
@@ -1203,28 +1233,43 @@ body.justify-text .inner-fire p {
 }
 .moment-dread .moment-text,
 .moment-dread .dialogue-block {
-  text-shadow: 0 0 18px rgba(175, 35, 54, 0.12);
+  color: #f0d9d8;
+  text-shadow: 0 0 22px rgba(222, 37, 62, .2);
+}
+.moment-dread .moment-text:first-child {
+  padding-top: 5px;
 }
 .moment-dread.reveal.visible {
-  animation: dread-impact 760ms cubic-bezier(.18,.72,.24,1) both;
+  animation: dread-impact 1.35s cubic-bezier(.16,.78,.2,1) both;
 }
 .moment-dread.reveal.visible::before {
-  animation: dread-flash 920ms ease-out both;
+  animation: dread-surge 1.5s ease-out both;
+}
+.moment-dread.reveal.visible .moment-text,
+.moment-dread.reveal.visible .dialogue-block {
+  animation: dread-text-arrive 1.05s .12s ease-out both;
 }
 @keyframes dread-impact {
-  0% { opacity: 0; transform: translateY(14px) translateX(0) scale(.985); }
-  12% { opacity: 1; transform: translateY(0) translateX(-3px) scale(1.006); }
-  20% { transform: translateX(2px) scale(1.002); }
-  29% { transform: translateX(-1px) scale(1); }
-  42% { transform: translateX(0) scale(1); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
+  0% { opacity: 0; transform: translateY(22px) scale(.975); filter: brightness(1.9) saturate(1.8); }
+  8% { opacity: 1; transform: translate(-5px, 0) scale(1.008); }
+  13% { transform: translate(4px, 0) skewX(-.8deg); }
+  18% { transform: translate(-2px, 0) skewX(.5deg); }
+  26% { transform: translate(1px, 0); filter: brightness(1.35) saturate(1.5); }
+  42% { transform: translate(0, 0); filter: brightness(1.08) saturate(1.15); }
+  100% { opacity: 1; transform: none; filter: none; }
 }
-@keyframes dread-flash {
-  0% { opacity: 0; }
-  10% { opacity: .9; }
-  24% { opacity: .25; }
-  38% { opacity: .5; }
-  100% { opacity: 0; }
+@keyframes dread-surge {
+  0% { opacity: 0; transform: translateX(-8%); }
+  9% { opacity: 1; }
+  18% { opacity: .28; transform: translateX(2%); }
+  31% { opacity: .78; }
+  52% { opacity: .18; transform: translateX(0); }
+  100% { opacity: .12; }
+}
+@keyframes dread-text-arrive {
+  0% { opacity: 0; filter: blur(5px); transform: translateY(5px); }
+  55% { opacity: .7; filter: blur(1.5px); }
+  100% { opacity: 1; filter: none; transform: none; }
 }
 .moment-anger { --moment-accent: #d06a6a; }
 .moment-resolve { --moment-accent: #c8a46a; }
