@@ -314,16 +314,24 @@
   function extractChapterIllustrations(markdown) {
     const illustrations = [];
     const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+
     for (const rawLine of lines) {
       const line = rawLine.trim();
-      const match = line.match(/^!\\[((?:\\\]|[^\]])*)\]\(([^)]+)\)$/);
+      // Chapter illustrations are standalone Markdown lines: ![description](URL).
+      // Keep this deliberately permissive; descriptions and URLs may contain punctuation.
+      const match = line.match(/^!\[(.*)\]\((.+)\)$/);
       if (!match) continue;
-      const alt = match[1].replace(/\\\]/g, ']');
+
+      const alt = match[1].replace(/\\\]/g, ']').trim();
       const url = match[2].trim();
-      if (isSafeImageUrl(url)) illustrations.push({ alt, url });
+      if (isSafeImageUrl(url)) {
+        illustrations.push({ alt, url });
+      }
     }
+
     return illustrations;
   }
+
 
   function renderChapterMarkdown(markdown) {
     const fragment = document.createDocumentFragment();
