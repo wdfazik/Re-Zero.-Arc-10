@@ -24,6 +24,7 @@
 
   const MOMENT_VARIANTS = new Set([
     'shock',
+    'dread',
     'anger',
     'resolve',
     'heavy',
