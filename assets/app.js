@@ -9,6 +9,7 @@
 
   const {
     renderChapterMarkdown,
+    extractChapterIllustrations,
     initSettings,
     readStorage,
     writeStorage,
@@ -27,6 +28,13 @@
   const pendingChapterLoads = new Map();
   let currentChapterId = null;
   let renderToken = 0;
+  let galleryDialog = null;
+  let galleryGrid = null;
+  let galleryStatus = null;
+  let galleryViewer = null;
+  let galleryItems = [];
+  let galleryLoaded = false;
+  let galleryActiveIndex = 0;
 
   const heroSection = document.getElementById('hero-section');
   const mainEl = document.getElementById('main-content');
@@ -426,7 +434,7 @@
     countBadge.className = 'toc-count';
     countBadge.textContent = `Доступно глав: ${chapters.length}`;
 
-    toolbar.append(searchInput, countBadge);
+    toolbar.append(searchInput, countBadge, createGalleryButton());
     frag.appendChild(toolbar);
 
     const phasesContainer = document.createElement('div');
@@ -518,6 +526,216 @@
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
+
+  function createGalleryDialog() {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'illustration-gallery';
+    dialog.setAttribute('aria-label', 'Галерея иллюстраций');
+
+    const header = document.createElement('div');
+    header.className = 'gallery-header';
+    const title = document.createElement('h2');
+    title.className = 'gallery-title';
+    title.textContent = 'Иллюстрации арки';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'gallery-close';
+    close.setAttribute('aria-label', 'Закрыть галерею');
+    close.textContent = '×';
+    close.addEventListener('click', () => dialog.close());
+    header.append(title, close);
+
+    galleryStatus = document.createElement('p');
+    galleryStatus.className = 'gallery-status';
+    galleryStatus.textContent = 'Иллюстрации появятся здесь.';
+
+    galleryGrid = document.createElement('div');
+    galleryGrid.className = 'gallery-grid';
+
+    galleryViewer = document.createElement('div');
+    galleryViewer.className = 'gallery-viewer';
+    galleryViewer.hidden = true;
+
+    const prev = document.createElement('button');
+    prev.type = 'button';
+    prev.className = 'gallery-arrow gallery-prev';
+    prev.setAttribute('aria-label', 'Предыдущее изображение');
+    prev.textContent = '‹';
+    const imageWrap = document.createElement('div');
+    imageWrap.className = 'gallery-image-wrap';
+    const image = document.createElement('img');
+    image.className = 'gallery-full-image';
+    image.alt = '';
+    const caption = document.createElement('div');
+    caption.className = 'gallery-image-caption';
+    imageWrap.append(image, caption);
+    const next = document.createElement('button');
+    next.type = 'button';
+    next.className = 'gallery-arrow gallery-next';
+    next.setAttribute('aria-label', 'Следующее изображение');
+    next.textContent = '›';
+    galleryViewer.append(prev, imageWrap, next);
+
+    function showImage(index) {
+      if (!galleryItems.length) return;
+      galleryActiveIndex = (index + galleryItems.length) % galleryItems.length;
+      const item = galleryItems[galleryActiveIndex];
+      image.src = item.url;
+      image.alt = item.alt || item.chapterTitle;
+      caption.textContent = [item.alt, item.chapterNumber, item.chapterTitle]
+        .filter(Boolean).join(' · ');
+      galleryStatus.textContent = `${galleryActiveIndex + 1} из ${galleryItems.length}`;
+    }
+
+    function showGrid() {
+      galleryViewer.hidden = true;
+      galleryGrid.hidden = false;
+      galleryStatus.textContent = `Найдено иллюстраций: ${galleryItems.length}`;
+    }
+
+    prev.addEventListener('click', () => showImage(galleryActiveIndex - 1));
+    next.addEventListener('click', () => showImage(galleryActiveIndex + 1));
+    galleryViewer.addEventListener('click', (event) => {
+      if (event.target === imageWrap || event.target === image) return;
+    });
+
+    let pointerStartX = null;
+    galleryViewer.addEventListener('pointerdown', (event) => {
+      pointerStartX = event.clientX;
+    });
+    galleryViewer.addEventListener('pointerup', (event) => {
+      if (pointerStartX === null) return;
+      const delta = event.clientX - pointerStartX;
+      pointerStartX = null;
+      if (Math.abs(delta) > 45) showImage(galleryActiveIndex + (delta < 0 ? 1 : -1));
+    });
+
+    dialog.addEventListener('keydown', (event) => {
+      if (galleryViewer.hidden) return;
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        showImage(galleryActiveIndex - 1);
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        showImage(galleryActiveIndex + 1);
+      } else if (event.key === 'Backspace') {
+        event.preventDefault();
+        showGrid();
+      }
+    });
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+
+    dialog.append(header, galleryStatus, galleryGrid, galleryViewer);
+    document.body.appendChild(dialog);
+    galleryDialog = dialog;
+    dialog._showImage = showImage;
+    dialog._showGrid = showGrid;
+  }
+
+  async function loadGalleryItems() {
+    if (galleryLoaded) return;
+    galleryStatus.textContent = 'Загружаем список глав…';
+    const chapters = manifest.chapters;
+    const collected = [];
+    let completed = 0;
+    let failed = 0;
+
+    for (let offset = 0; offset < chapters.length; offset += 4) {
+      const batch = chapters.slice(offset, offset + 4);
+      const results = await Promise.all(batch.map(async (chapter) => {
+        try {
+          const markdown = await loadChapterMarkdown(chapter.id);
+          return { chapter, illustrations: extractChapterIllustrations(markdown) };
+        } catch {
+          failed += 1;
+          return { chapter, illustrations: [] };
+        }
+      }));
+
+      for (const result of results) {
+        for (const illustration of result.illustrations) {
+          collected.push({
+            ...illustration,
+            chapterId: result.chapter.id,
+            chapterNumber: result.chapter.number,
+            chapterTitle: result.chapter.cardTitle || result.chapter.headerTitle || result.chapter.number,
+            order: result.chapter.order,
+          });
+        }
+        completed += 1;
+      }
+      galleryStatus.textContent = `Проверено глав: ${completed} из ${chapters.length}`;
+    }
+
+    galleryItems = collected;
+    galleryLoaded = true;
+    galleryGrid.replaceChildren();
+
+    for (let index = 0; index < galleryItems.length; index += 1) {
+      const item = galleryItems[index];
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'gallery-thumb';
+      card.setAttribute('aria-label', `Открыть иллюстрацию: ${item.alt || item.chapterTitle}`);
+
+      const image = document.createElement('img');
+      image.src = item.url;
+      image.alt = item.alt;
+      image.loading = 'lazy';
+      image.decoding = 'async';
+
+      const caption = document.createElement('span');
+      caption.className = 'gallery-thumb-caption';
+      caption.textContent = item.alt || 'Без описания';
+      const chapter = document.createElement('span');
+      chapter.className = 'gallery-thumb-chapter';
+      chapter.textContent = `${item.chapterNumber} · ${item.chapterTitle}`;
+
+      card.append(image, caption, chapter);
+      card.addEventListener('click', () => {
+        galleryGrid.hidden = true;
+        galleryViewer.hidden = false;
+        galleryDialog._showImage(index);
+      });
+      galleryGrid.appendChild(card);
+    }
+
+    galleryStatus.textContent = failed
+      ? `Найдено иллюстраций: ${galleryItems.length}. Не удалось загрузить глав: ${failed}.`
+      : `Найдено иллюстраций: ${galleryItems.length}`;
+    if (!galleryItems.length) {
+      const empty = document.createElement('p');
+      empty.className = 'gallery-empty';
+      empty.textContent = 'В опубликованных главах пока не найдено иллюстраций.';
+      galleryGrid.appendChild(empty);
+    }
+  }
+
+  async function openIllustrationGallery() {
+    if (!galleryDialog) createGalleryDialog();
+    galleryDialog.showModal();
+    galleryGrid.hidden = false;
+    galleryViewer.hidden = true;
+    if (!galleryLoaded) {
+      galleryGrid.replaceChildren();
+      await loadGalleryItems();
+    } else {
+      galleryStatus.textContent = `Найдено иллюстраций: ${galleryItems.length}`;
+    }
+  }
+
+  function createGalleryButton() {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'nav-btn gallery-open-btn';
+    button.textContent = '▧ Галерея';
+    button.setAttribute('aria-label', 'Открыть галерею иллюстраций арки');
+    button.addEventListener('click', openIllustrationGallery);
+    return button;
+  }
+
   function buildChapterNav(chapterIndex) {
     const chapters = manifest.chapters;
     const prev = chapterIndex > 0 ? chapters[chapterIndex - 1] : null;
@@ -589,6 +807,7 @@
       }
     });
     jumpRow.appendChild(select);
+    jumpRow.appendChild(createGalleryButton());
     frag.appendChild(jumpRow);
 
     navEl.replaceChildren(frag);
@@ -724,7 +943,7 @@
 
   function initKeyboardShortcuts() {
     document.addEventListener('keydown', (event) => {
-      if (!currentChapterId || !manifest) return;
+      if (!currentChapterId || !manifest || galleryDialog?.open) return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       const tag = event.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -741,6 +960,7 @@
   }
 
   function bootstrap() {
+    createGalleryDialog();
     initEffects();
     initSettings({ onAnimChange: setAnimationsEnabled });
     initKeyboardShortcuts();
