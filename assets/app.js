@@ -534,6 +534,14 @@
 
     const header = document.createElement('div');
     header.className = 'gallery-header';
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'gallery-back';
+    back.textContent = '← Назад';
+    back.setAttribute('aria-label', 'Вернуться к галерее');
+    back.hidden = true;
+    back.addEventListener('click', () => dialog._showGrid());
+
     const title = document.createElement('h2');
     title.className = 'gallery-title';
     title.textContent = 'Иллюстрации арки';
@@ -543,7 +551,7 @@
     close.setAttribute('aria-label', 'Закрыть галерею');
     close.textContent = '×';
     close.addEventListener('click', () => dialog.close());
-    header.append(title, close);
+    header.append(back, title, close);
 
     galleryStatus = document.createElement('p');
     galleryStatus.className = 'gallery-status';
@@ -585,11 +593,22 @@
       caption.textContent = [item.alt, item.chapterNumber, item.chapterTitle]
         .filter(Boolean).join(' · ');
       galleryStatus.textContent = `${galleryActiveIndex + 1} из ${galleryItems.length}`;
+      back.hidden = false;
+      galleryViewer.classList.remove('gallery-view-exit');
+      galleryViewer.classList.add('gallery-view-enter');
+      image.classList.remove('gallery-image-enter');
+      void image.offsetWidth;
+      image.classList.add('gallery-image-enter');
     }
 
     function showGrid() {
       galleryViewer.hidden = true;
+      galleryViewer.classList.remove('gallery-view-enter');
       galleryGrid.hidden = false;
+      galleryGrid.classList.remove('gallery-grid-enter');
+      void galleryGrid.offsetWidth;
+      galleryGrid.classList.add('gallery-grid-enter');
+      back.hidden = true;
       galleryStatus.textContent = `Найдено иллюстраций: ${galleryItems.length}`;
     }
 
@@ -678,6 +697,7 @@
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'gallery-thumb';
+      card.style.setProperty('--gallery-item-index', index);
       card.setAttribute('aria-label', `Открыть иллюстрацию: ${item.alt || item.chapterTitle}`);
 
       const image = document.createElement('img');
@@ -697,6 +717,8 @@
       card.addEventListener('click', () => {
         galleryGrid.hidden = true;
         galleryViewer.hidden = false;
+        galleryViewer.classList.remove('gallery-view-enter');
+        void galleryViewer.offsetWidth;
         galleryDialog._showImage(index);
       });
       galleryGrid.appendChild(card);
