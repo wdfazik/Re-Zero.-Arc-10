@@ -31,9 +31,15 @@
   let galleryDialog = null;
   let galleryGrid = null;
   let galleryStatus = null;
+  let gallerySearch = null;
+  let galleryFilterEmpty = null;
+  let galleryActiveCard = null;
   let galleryViewer = null;
   let galleryItems = [];
+  const galleryChapterResults = new Map();
   let galleryLoaded = false;
+  let galleryLoadPromise = null;
+  let galleryFailedChapters = 0;
   let galleryActiveIndex = 0;
 
   const heroSection = document.getElementById('hero-section');
@@ -86,13 +92,22 @@
     if (fromQuery) return fromQuery.trim().toLowerCase();
 
     const hash = window.location.hash.replace(/^#/, '').trim();
-    if (hash.startsWith('chapter=')) {
-      return decodeURIComponent(hash.slice('chapter='.length)).trim().toLowerCase();
-    }
+    const hashParams = new URLSearchParams(hash);
+    const hashChapter = hashParams.get('chapter');
+    if (hashChapter) return hashChapter.trim().toLowerCase();
     if (/^10-[a-z0-9-]+$/i.test(hash)) {
       return hash.toLowerCase();
     }
     return null;
+  }
+
+  function getRouteIllustrationIndex() {
+    const params = new URLSearchParams(window.location.search);
+    const value = params.get('illustration')
+      || new URLSearchParams(window.location.hash.replace(/^#/, '')).get('illustration');
+    if (!value || !/^\d+$/.test(value)) return null;
+    const index = Number(value);
+    return Number.isSafeInteger(index) && index > 0 ? index : null;
   }
 
   function buildChapterHref(chapterId) {
@@ -104,9 +119,14 @@
       : `?chapter=${encodeURIComponent(chapterId)}`;
   }
 
-  function navigateTo(chapterId, { replace = false } = {}) {
+  function navigateTo(chapterId, { replace = false, illustrationIndex = null } = {}) {
+    const safeIllustrationIndex = Number.isInteger(illustrationIndex) && illustrationIndex > 0
+      ? illustrationIndex
+      : null;
     if (IS_FILE_PROTOCOL) {
-      const targetHash = chapterId ? `#chapter=${encodeURIComponent(chapterId)}` : '#';
+      const targetHash = chapterId
+        ? `#chapter=${encodeURIComponent(chapterId)}${safeIllustrationIndex ? `&illustration=${safeIllustrationIndex}` : ''}`
+        : '#';
       if (replace) {
         window.location.replace(targetHash);
       } else if (window.location.hash !== targetHash) {
@@ -116,7 +136,9 @@
       return;
     }
 
-    const href = chapterId ? `?chapter=${encodeURIComponent(chapterId)}` : './';
+    const href = chapterId
+      ? `?chapter=${encodeURIComponent(chapterId)}${safeIllustrationIndex ? `&illustration=${safeIllustrationIndex}` : ''}`
+      : './';
     try {
       if (replace) {
         window.history.replaceState({ chapterId }, '', href);
@@ -124,7 +146,9 @@
         window.history.pushState({ chapterId }, '', href);
       }
     } catch {
-      window.location.hash = chapterId ? `chapter=${encodeURIComponent(chapterId)}` : '';
+      window.location.hash = chapterId
+        ? `chapter=${encodeURIComponent(chapterId)}${safeIllustrationIndex ? `&illustration=${safeIllustrationIndex}` : ''}`
+        : '';
     }
     renderRoute(chapterId);
   }
@@ -553,15 +577,27 @@
     close.addEventListener('click', () => dialog.close());
     header.append(back, title, close);
 
-    galleryStatus = document.createElement('p');
+    galleryStatus = document.createElement('div');
     galleryStatus.className = 'gallery-status';
+    galleryStatus.setAttribute('role', 'status');
+    galleryStatus.setAttribute('aria-live', 'polite');
     galleryStatus.textContent = 'Иллюстрации появятся здесь.';
 
     galleryGrid = document.createElement('div');
     galleryGrid.className = 'gallery-grid';
 
+    gallerySearch = document.createElement('input');
+    gallerySearch.type = 'search';
+    gallerySearch.className = 'gallery-search';
+    gallerySearch.placeholder = 'Поиск по описанию или главе…';
+    gallerySearch.setAttribute('aria-label', 'Поиск иллюстраций по описанию или главе');
+    gallerySearch.addEventListener('input', filterGalleryGrid);
+
     galleryViewer = document.createElement('div');
     galleryViewer.className = 'gallery-viewer';
+    galleryViewer.setAttribute('role', 'group');
+    galleryViewer.setAttribute('aria-label', 'Просмотр иллюстраций');
+    galleryViewer.tabIndex = -1;
     galleryViewer.hidden = true;
 
     const prev = document.createElement('button');
@@ -574,9 +610,24 @@
     const image = document.createElement('img');
     image.className = 'gallery-full-image';
     image.alt = '';
+    image.addEventListener('error', () => {
+      if (galleryItems[galleryActiveIndex]?.url !== image.dataset.galleryUrl) return;
+      image.classList.add('gallery-image-failed');
+      image.alt = `Изображение недоступно: ${galleryItems[galleryActiveIndex]?.alt || galleryItems[galleryActiveIndex]?.chapterTitle || ''}`;
+    });
     const caption = document.createElement('div');
     caption.className = 'gallery-image-caption';
-    imageWrap.append(image, caption);
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.className = 'gallery-jump-link';
+    jump.textContent = '↗ К месту в главе';
+    jump.addEventListener('click', () => {
+      const item = galleryItems[galleryActiveIndex];
+      if (!item) return;
+      dialog.close();
+      navigateTo(item.chapterId, { illustrationIndex: item.index });
+    });
+    imageWrap.append(image, caption, jump);
     const next = document.createElement('button');
     next.type = 'button';
     next.className = 'gallery-arrow gallery-next';
@@ -588,11 +639,15 @@
       if (!galleryItems.length) return;
       galleryActiveIndex = (index + galleryItems.length) % galleryItems.length;
       const item = galleryItems[galleryActiveIndex];
+      image.dataset.galleryUrl = item.url;
       image.src = item.url;
       image.alt = item.alt || item.chapterTitle;
+      image.classList.remove('gallery-image-failed');
       caption.textContent = [item.alt, item.chapterNumber, item.chapterTitle]
         .filter(Boolean).join(' · ');
       galleryStatus.textContent = `${galleryActiveIndex + 1} из ${galleryItems.length}`;
+      galleryViewer.setAttribute('aria-label', `Иллюстрация ${galleryActiveIndex + 1} из ${galleryItems.length}`);
+      gallerySearch.hidden = true;
       back.hidden = false;
       galleryViewer.classList.remove('gallery-view-exit');
       galleryViewer.classList.add('gallery-view-enter');
@@ -605,29 +660,34 @@
       galleryViewer.hidden = true;
       galleryViewer.classList.remove('gallery-view-enter');
       galleryGrid.hidden = false;
+      gallerySearch.hidden = false;
       galleryGrid.classList.remove('gallery-grid-enter');
       void galleryGrid.offsetWidth;
       galleryGrid.classList.add('gallery-grid-enter');
       back.hidden = true;
-      galleryStatus.textContent = `Найдено иллюстраций: ${galleryItems.length}`;
+      updateGalleryStatus();
+      if (galleryActiveCard && !galleryActiveCard.hidden) galleryActiveCard.focus();
+      else gallerySearch.focus();
     }
 
     prev.addEventListener('click', () => showImage(galleryActiveIndex - 1));
     next.addEventListener('click', () => showImage(galleryActiveIndex + 1));
-    galleryViewer.addEventListener('click', (event) => {
-      if (event.target === imageWrap || event.target === image) return;
-    });
-
-    let pointerStartX = null;
+    let pointerStart = null;
     galleryViewer.addEventListener('pointerdown', (event) => {
-      pointerStartX = event.clientX;
+      pointerStart = event.pointerType === 'touch' && !event.target.closest('button')
+        ? { x: event.clientX, y: event.clientY }
+        : null;
     });
     galleryViewer.addEventListener('pointerup', (event) => {
-      if (pointerStartX === null) return;
-      const delta = event.clientX - pointerStartX;
-      pointerStartX = null;
-      if (Math.abs(delta) > 45) showImage(galleryActiveIndex + (delta < 0 ? 1 : -1));
+      if (!pointerStart) return;
+      const deltaX = event.clientX - pointerStart.x;
+      const deltaY = event.clientY - pointerStart.y;
+      pointerStart = null;
+      if (Math.abs(deltaX) > 45 && Math.abs(deltaX) > Math.abs(deltaY) * 1.2) {
+        showImage(galleryActiveIndex + (deltaX < 0 ? 1 : -1));
+      }
     });
+    galleryViewer.addEventListener('pointercancel', () => { pointerStart = null; });
 
     dialog.addEventListener('keydown', (event) => {
       if (galleryViewer.hidden) return;
@@ -640,13 +700,19 @@
       } else if (event.key === 'Backspace') {
         event.preventDefault();
         showGrid();
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        showImage(0);
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        showImage(galleryItems.length - 1);
       }
     });
     dialog.addEventListener('click', (event) => {
       if (event.target === dialog) dialog.close();
     });
 
-    dialog.append(header, galleryStatus, galleryGrid, galleryViewer);
+    dialog.append(header, galleryStatus, gallerySearch, galleryGrid, galleryViewer);
     document.body.appendChild(dialog);
     galleryDialog = dialog;
     dialog._showImage = showImage;
@@ -654,43 +720,61 @@
   }
 
   async function loadGalleryItems() {
-    if (galleryLoaded) return;
-    galleryStatus.textContent = 'Загружаем список глав…';
-    const chapters = manifest.chapters;
-    const collected = [];
-    let completed = 0;
-    let failed = 0;
+    if (galleryLoadPromise) return galleryLoadPromise;
+    galleryLoadPromise = loadGalleryItemsOnce();
+    try {
+      await galleryLoadPromise;
+    } finally {
+      galleryLoadPromise = null;
+      updateGalleryStatus();
+    }
+  }
 
-    for (let offset = 0; offset < chapters.length; offset += 4) {
-      const batch = chapters.slice(offset, offset + 4);
-      const results = await Promise.all(batch.map(async (chapter) => {
+  async function loadGalleryItemsOnce() {
+    if (galleryLoaded) return;
+    const chapters = manifest.chapters;
+    const pending = chapters.filter((chapter) => !galleryChapterResults.has(chapter.id));
+    let nextIndex = 0;
+    let completed = galleryChapterResults.size;
+    updateGalleryStatus(`Загружаем главы: ${completed} из ${chapters.length}…`);
+
+    async function worker() {
+      while (nextIndex < pending.length) {
+        const chapter = pending[nextIndex++];
         try {
           const markdown = await loadChapterMarkdown(chapter.id);
-          return { chapter, illustrations: extractChapterIllustrations(markdown) };
-        } catch {
-          failed += 1;
-          return { chapter, illustrations: [] };
-        }
-      }));
-
-      for (const result of results) {
-        for (const illustration of result.illustrations) {
-          collected.push({
-            ...illustration,
-            chapterId: result.chapter.id,
-            chapterNumber: result.chapter.number,
-            chapterTitle: result.chapter.cardTitle || result.chapter.headerTitle || result.chapter.number,
-            order: result.chapter.order,
+          galleryChapterResults.set(chapter.id, {
+            chapter,
+            illustrations: extractChapterIllustrations(markdown),
           });
+        } catch {
+          // Keep failed chapters out of the result cache so the next open can retry them.
         }
         completed += 1;
+        if (completed % 4 === 0 || completed === chapters.length) {
+          updateGalleryStatus(`Обработано глав: ${completed} из ${chapters.length}…`);
+        }
       }
-      galleryStatus.textContent = `Проверено глав: ${completed} из ${chapters.length}`;
     }
 
-    galleryItems = collected;
-    galleryLoaded = true;
+    await Promise.all(Array.from({ length: Math.min(4, pending.length) }, () => worker()));
+    galleryLoaded = galleryChapterResults.size === chapters.length;
+    galleryFailedChapters = chapters.length - galleryChapterResults.size;
+    galleryItems = chapters.flatMap((chapter) => {
+      const result = galleryChapterResults.get(chapter.id);
+      if (!result) return [];
+      return result.illustrations.map((illustration) => ({
+        ...illustration,
+        chapterId: chapter.id,
+        chapterNumber: chapter.number,
+        chapterTitle: chapter.cardTitle || chapter.headerTitle || chapter.number,
+        order: chapter.order,
+      }));
+    });
+
     galleryGrid.replaceChildren();
+    galleryActiveCard = null;
+    galleryFilterEmpty = null;
 
     for (let index = 0; index < galleryItems.length; index += 1) {
       const item = galleryItems[index];
@@ -699,12 +783,20 @@
       card.className = 'gallery-thumb';
       card.style.setProperty('--gallery-item-index', index);
       card.setAttribute('aria-label', `Открыть иллюстрацию: ${item.alt || item.chapterTitle}`);
+      card.dataset.search = `${item.alt} ${item.chapterNumber} ${item.chapterTitle}`.toLocaleLowerCase('ru');
 
       const image = document.createElement('img');
-      image.src = item.url;
       image.alt = item.alt;
       image.loading = 'lazy';
       image.decoding = 'async';
+      image.referrerPolicy = 'no-referrer';
+      image.addEventListener('error', () => {
+        const fallback = document.createElement('span');
+        fallback.className = 'gallery-image-placeholder';
+        fallback.textContent = 'Изображение недоступно';
+        fallback.setAttribute('aria-label', fallback.textContent);
+        image.replaceWith(fallback);
+      });
 
       const caption = document.createElement('span');
       caption.className = 'gallery-thumb-caption';
@@ -715,24 +807,72 @@
 
       card.append(image, caption, chapter);
       card.addEventListener('click', () => {
+        galleryActiveCard = card;
         galleryGrid.hidden = true;
         galleryViewer.hidden = false;
         galleryViewer.classList.remove('gallery-view-enter');
         void galleryViewer.offsetWidth;
         galleryDialog._showImage(index);
+        galleryDialog.querySelector('.gallery-back')?.focus();
       });
       galleryGrid.appendChild(card);
+      image.src = item.url;
     }
 
-    galleryStatus.textContent = failed
-      ? `Найдено иллюстраций: ${galleryItems.length}. Не удалось загрузить глав: ${failed}.`
-      : `Найдено иллюстраций: ${galleryItems.length}`;
-    if (!galleryItems.length) {
+    updateGalleryStatus();
+    if (!galleryItems.length && galleryLoaded) {
       const empty = document.createElement('p');
       empty.className = 'gallery-empty';
       empty.textContent = 'В опубликованных главах пока не найдено иллюстраций.';
       galleryGrid.appendChild(empty);
     }
+    filterGalleryGrid();
+  }
+
+  function updateGalleryStatus(message = '') {
+    if (!galleryStatus) return;
+    const query = gallerySearch?.value.trim().toLocaleLowerCase('ru') || '';
+    const cards = galleryGrid ? Array.from(galleryGrid.querySelectorAll('.gallery-thumb')) : [];
+    const visibleCount = cards.filter((card) => !card.hidden).length;
+    const countText = query
+      ? `Показано ${visibleCount} из ${galleryItems.length} иллюстраций`
+      : `Найдено иллюстраций: ${galleryItems.length}`;
+    const statusText = message || (galleryFailedChapters
+      ? `${countText}. Не загрузились главы: ${galleryFailedChapters}.`
+      : countText);
+    galleryStatus.replaceChildren(document.createTextNode(statusText));
+
+    if (!message && galleryFailedChapters && !galleryLoadPromise) {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'gallery-retry';
+      retry.textContent = 'Повторить';
+      retry.addEventListener('click', async () => {
+        retry.disabled = true;
+        await loadGalleryItems();
+      });
+      galleryStatus.append(' ', retry);
+    }
+  }
+
+  function filterGalleryGrid() {
+    if (!galleryGrid || !gallerySearch) return;
+    const query = gallerySearch.value.trim().toLocaleLowerCase('ru');
+    let visibleCount = 0;
+    for (const card of galleryGrid.querySelectorAll('.gallery-thumb')) {
+      card.hidden = Boolean(query) && !card.dataset.search.includes(query);
+      if (!card.hidden) visibleCount += 1;
+    }
+    galleryFilterEmpty?.remove();
+    galleryFilterEmpty = null;
+    if (query && galleryItems.length && visibleCount === 0) {
+      galleryFilterEmpty = document.createElement('p');
+      galleryFilterEmpty.className = 'gallery-empty gallery-filter-empty';
+      galleryFilterEmpty.textContent = 'По этому запросу ничего не найдено.';
+      galleryGrid.appendChild(galleryFilterEmpty);
+    }
+    if (galleryActiveCard?.hidden) galleryActiveCard = null;
+    updateGalleryStatus();
   }
 
   async function openIllustrationGallery() {
@@ -740,11 +880,13 @@
     galleryDialog.showModal();
     galleryGrid.hidden = false;
     galleryViewer.hidden = true;
+    gallerySearch.hidden = false;
+    galleryDialog.querySelector('.gallery-back').hidden = true;
     if (!galleryLoaded) {
       galleryGrid.replaceChildren();
       await loadGalleryItems();
     } else {
-      galleryStatus.textContent = `Найдено иллюстраций: ${galleryItems.length}`;
+      updateGalleryStatus();
     }
   }
 
@@ -926,7 +1068,7 @@
       const mdText = await loadChapterMarkdown(chapterId);
       if (token !== renderToken) return;
 
-      const contentFrag = renderChapterMarkdown(mdText);
+      const contentFrag = renderChapterMarkdown(mdText, chapterId);
 
       const endMark = createChapterEndMark(chapter);
       const firstNote = contentFrag.querySelector('.jp-minute');
@@ -938,6 +1080,21 @@
 
       mainEl.replaceChildren(contentFrag);
       recordChapterVisit(chapterId);
+
+      const illustrationIndex = getRouteIllustrationIndex();
+      if (illustrationIndex) {
+        const target = document.getElementById(`illustration-${chapterId}-${illustrationIndex}`);
+        if (target) {
+          requestAnimationFrame(() => {
+            if (!target.isConnected) return;
+            const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            target.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'center' });
+            target.focus({ preventScroll: true });
+            target.classList.add('illustration-target');
+            window.setTimeout(() => target.classList.remove('illustration-target'), 1800);
+          });
+        }
+      }
 
       const chapterIndex = manifest.chapters.findIndex((c) => c.id === chapterId);
       buildChapterNav(chapterIndex);
@@ -992,16 +1149,11 @@
       headerHomeLink.addEventListener('click', (e) => handleSpaLinkClick(e, null));
     }
 
-    window.addEventListener('popstate', () => {
-      renderRoute(getRouteChapterId());
-    });
+    window.addEventListener('popstate', () => renderRoute(getRouteChapterId()));
 
     window.addEventListener('hashchange', () => {
       if (window.location.hash === '#main-content') return;
-      const id = getRouteChapterId();
-      if (id !== currentChapterId) {
-        renderRoute(id);
-      }
+      renderRoute(getRouteChapterId());
     });
 
     if (!global.REZERO_MANIFEST || !Array.isArray(global.REZERO_MANIFEST.chapters)) {

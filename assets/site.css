@@ -1409,8 +1409,14 @@ body.plain-moments .return-text {
 
 /* ── Chapter Illustrations ── */
 .chapter-illustration {
+  scroll-margin-top: 20vh;
   margin: 2.4em auto;
   text-align: center;
+}
+.chapter-illustration.illustration-target {
+  outline: 2px solid var(--accent);
+  outline-offset: 8px;
+  animation: illustration-target-pulse 1.8s ease both;
 }
 
 .chapter-illustration img {
@@ -1970,11 +1976,49 @@ body.no-anim .scroll-chevron {
   cursor: pointer;
 }
 .gallery-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 18px;
   color: var(--text-dim);
   font-size: 13px;
   text-align: center;
 }
+.gallery-search {
+  display: block;
+  width: min(100%, 520px);
+  margin: 0 auto 18px;
+  padding: 11px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface-card);
+  font: inherit;
+}
+.gallery-search[hidden] { display: none; }
+.gallery-search::placeholder { color: var(--text-dim); }
+.gallery-search:focus-visible,
+.gallery-retry:focus-visible,
+.gallery-jump-link:focus-visible,
+.gallery-thumb:focus-visible,
+.gallery-arrow:focus-visible,
+.gallery-close:focus-visible,
+.gallery-back:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.gallery-retry {
+  padding: 5px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--surface-card);
+  font: inherit;
+  cursor: pointer;
+}
+.gallery-retry:disabled { opacity: .6; cursor: wait; }
 .gallery-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -2004,6 +2048,25 @@ body.no-anim .scroll-chevron {
   border-radius: 4px;
   background: var(--bg2);
 }
+.gallery-image-placeholder {
+  display: grid;
+  min-height: 220px;
+  place-items: center;
+  padding: 12px;
+  border-radius: 4px;
+  color: var(--text-dim);
+  background: var(--bg2);
+  font-size: 12px;
+  text-align: center;
+}
+.gallery-full-image.gallery-image-failed {
+  min-width: min(100%, 260px);
+  min-height: 180px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: 8px;
+  color: var(--text-dim);
+  background: var(--bg2);
+}
 .gallery-thumb-caption,
 .gallery-thumb-chapter {
   display: block;
@@ -2027,6 +2090,7 @@ body.no-anim .scroll-chevron {
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: center;
   gap: 12px;
+  touch-action: pan-y;
 }
 .gallery-viewer[hidden],
 .gallery-grid[hidden] {
@@ -2049,6 +2113,21 @@ body.no-anim .scroll-chevron {
   color: var(--text-dim);
   font-size: 14px;
   text-align: center;
+}
+.gallery-jump-link {
+  padding: 9px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--surface-card);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 180ms ease, transform 180ms ease;
+}
+.gallery-jump-link:hover {
+  background: var(--surface-card-hover);
+  transform: translateY(-1px);
 }
 .gallery-arrow {
   width: 42px;
@@ -2080,6 +2159,7 @@ body.no-anim .scroll-chevron {
   .gallery-thumb img {
     height: 160px;
   }
+  .gallery-image-placeholder { min-height: 160px; }
   .gallery-viewer {
     min-height: 62dvh;
     grid-template-columns: 30px minmax(0, 1fr) 30px;
@@ -2127,7 +2207,6 @@ body.no-anim .scroll-chevron {
 .gallery-thumb {
   animation: gallery-thumb-in 420ms cubic-bezier(.2,.75,.25,1) both;
   animation-delay: calc(min(var(--gallery-item-index, 0), 16) * 24ms);
-  will-change: transform, opacity;
 }
 .gallery-grid-enter {
   animation: gallery-grid-in 240ms ease both;
@@ -2175,6 +2254,10 @@ body.no-anim .scroll-chevron {
   from { opacity: 0; transform: scale(.985); }
   to { opacity: 1; transform: scale(1); }
 }
+@keyframes illustration-target-pulse {
+  0%, 100% { outline-color: transparent; }
+  18%, 68% { outline-color: var(--accent); }
+}
 @media (prefers-reduced-motion: reduce) {
   .illustration-gallery[open],
   .illustration-gallery::backdrop,
@@ -2184,7 +2267,9 @@ body.no-anim .scroll-chevron {
   .gallery-image-enter {
     animation: none !important;
   }
+  .chapter-illustration.illustration-target { animation: none !important; }
   .gallery-back,
+  .gallery-jump-link,
   .gallery-arrow,
   .gallery-close { transition: none !important; }
 }

@@ -179,9 +179,13 @@
     return div;
   }
 
-  function createIllustration(altText, url) {
+  function createIllustration(altText, url, illustrationId) {
     const figure = document.createElement('figure');
     figure.className = 'chapter-illustration reveal';
+    if (illustrationId) {
+      figure.id = illustrationId;
+      figure.tabIndex = -1;
+    }
 
     if (isSafeImageUrl(url)) {
       const img = document.createElement('img');
@@ -325,18 +329,27 @@
   function extractChapterIllustrations(markdown) {
     const illustrations = [];
     const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+    let insideFence = false;
 
     for (const rawLine of lines) {
       const line = rawLine.trim();
+      if (insideFence) {
+        if (line === ':::') insideFence = false;
+        continue;
+      }
+      if (line.startsWith(':::')) {
+        insideFence = true;
+        continue;
+      }
       // Chapter illustrations are standalone Markdown lines: ![description](URL).
       // Keep this deliberately permissive; descriptions and URLs may contain punctuation.
-      const match = line.match(/^!\[(.*)\]\((.+)\)$/);
+      const match = line.match(/^!\[((?:\\.|[^\]])*)\]\((.+)\)$/);
       if (!match) continue;
 
-      const alt = match[1].replace(/\\\]/g, ']').trim();
-      const url = match[2].trim();
+      const alt = match[1].replace(/\\([\\\]])/g, '$1').trim();
+      const url = match[2].trim().replace(/^<|>$/g, '');
       if (isSafeImageUrl(url)) {
-        illustrations.push({ alt, url });
+        illustrations.push({ alt, url, index: illustrations.length + 1 });
       }
     }
 
@@ -344,10 +357,11 @@
   }
 
 
-  function renderChapterMarkdown(markdown) {
+  function renderChapterMarkdown(markdown, chapterId = 'chapter') {
     const fragment = document.createDocumentFragment();
     const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
     let i = 0;
+    let illustrationIndex = 0;
 
     while (i < lines.length) {
       const line = lines[i].trim();
@@ -429,11 +443,14 @@
         continue;
       }
 
-      const imgMatch = line.match(/^!\[((?:\\\]|[^\]])*)\]\(([^)]+)\)$/);
+      const imgMatch = line.match(/^!\[((?:\\.|[^\]])*)\]\((.+)\)$/);
       if (imgMatch) {
-        const alt = imgMatch[1].replace(/\\\]/g, ']');
-        const url = imgMatch[2];
-        fragment.appendChild(createIllustration(alt, url));
+        const alt = imgMatch[1].replace(/\\([\\\]])/g, '$1');
+        const url = imgMatch[2].trim().replace(/^<|>$/g, '');
+        if (isSafeImageUrl(url)) {
+          illustrationIndex += 1;
+          fragment.appendChild(createIllustration(alt, url, `illustration-${chapterId}-${illustrationIndex}`));
+        }
         i += 1;
         continue;
       }
