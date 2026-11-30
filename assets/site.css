@@ -541,7 +541,6 @@ body.mode-reader #progress-bar {
   .moment-dread.dread-triggered,
   .moment-dread.dread-triggered::before,
   .moment-dread.dread-triggered::after,
-  .moment-dread.dread-triggered .dread-kicker,
   .moment-dread.dread-triggered .dread-sigil,
   .moment-dread.dread-triggered .moment-text,
   .moment-dread.dread-triggered .dialogue-block,
@@ -1194,7 +1193,7 @@ body.justify-text .inner-fire p {
   --moment-accent: #ed1738;
   isolation: isolate;
   position: relative;
-  padding: 46px 34px 32px 38px;
+  padding: 30px 34px 32px 38px;
   overflow: hidden;
   color: #ffe8e8;
   border: 1px solid rgba(237, 23, 56, .68);
@@ -1245,19 +1244,6 @@ body.justify-text .inner-fire p {
   background: linear-gradient(90deg, transparent, #ff2348 12%, #ff9aa6 50%, #b40028 85%, transparent);
   opacity: .8;
 }
-.dread-kicker {
-  position: absolute;
-  z-index: 3;
-  top: 14px;
-  left: 38px;
-  color: #ff516b;
-  font-family: 'Cinzel', serif;
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: .34em;
-  line-height: 1;
-  text-transform: uppercase;
-}
 .dread-sigil {
   position: absolute;
   z-index: 0;
@@ -1276,7 +1262,6 @@ body.justify-text .inner-fire p {
   position: relative;
   z-index: 1;
 }
-.moment-dread .dread-kicker,
 .moment-dread .dread-sigil {
   position: absolute;
 }
@@ -1304,9 +1289,6 @@ body.justify-text .inner-fire p {
 }
 .moment-dread.dread-triggered .dread-sigil {
   animation: dread-sigil-stamp 1.2s .08s cubic-bezier(.12,.78,.2,1) both;
-}
-.moment-dread.dread-triggered .dread-kicker {
-  animation: dread-kicker-glitch .75s .2s steps(2, end) both;
 }
 .moment-dread.dread-triggered .moment-text,
 .moment-dread.dread-triggered .dialogue-block {
@@ -2225,19 +2207,15 @@ body.plain-moments .moment-dread.reveal.visible {
 }
 body.no-anim .moment-dread::before,
 body.no-anim .moment-dread::after,
-body.no-anim .moment-dread .dread-kicker,
 body.no-anim .moment-dread .dread-sigil,
 body.plain-moments .moment-dread::before,
 body.plain-moments .moment-dread::after,
-body.plain-moments .moment-dread .dread-kicker,
 body.plain-moments .moment-dread .dread-sigil {
   animation: none;
 }
-body.plain-moments .moment-dread .dread-kicker,
 body.plain-moments .moment-dread .dread-sigil { display: none; }
 
 @media (max-width: 640px) {
-  .moment-dread { padding: 42px 18px 24px 22px; }
-  .dread-kicker { left: 22px; font-size: 8px; letter-spacing: .24em; }
+  .moment-dread { padding: 26px 18px 24px 22px; }
   .dread-sigil { right: 10px; top: 32px; font-size: 104px; }
 }
