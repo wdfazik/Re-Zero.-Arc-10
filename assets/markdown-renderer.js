@@ -241,17 +241,12 @@
       box.className = `moment moment-${variant} reveal`;
 
       if (variant === 'dread') {
-        const kicker = document.createElement('span');
-        kicker.className = 'dread-kicker';
-        kicker.setAttribute('aria-hidden', 'true');
-        kicker.textContent = 'FATAL EVENT / NO RETURN';
-
         const sigil = document.createElement('span');
         sigil.className = 'dread-sigil';
         sigil.setAttribute('aria-hidden', 'true');
         sigil.textContent = '×';
 
-        box.append(kicker, sigil);
+        box.appendChild(sigil);
       }
 
       for (const para of paragraphs) {
