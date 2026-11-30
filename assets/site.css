@@ -1323,13 +1323,6 @@ body.justify-text .inner-fire p {
   58% { opacity: .1; transform: rotate(-13deg) scale(1.04); }
   100% { opacity: .1; transform: rotate(-13deg) scale(1); }
 }
-@keyframes dread-kicker-glitch {
-  0% { opacity: 0; transform: translateX(-5px); letter-spacing: .7em; }
-  20% { opacity: 1; transform: translateX(2px); }
-  34% { opacity: .35; transform: translateX(-1px); }
-  55% { opacity: 1; transform: none; letter-spacing: .34em; }
-  100% { opacity: .82; }
-}
 @keyframes dread-text-materialize {
   0% { opacity: 0; filter: blur(8px); transform: translateY(9px); clip-path: inset(0 0 100% 0); }
   48% { opacity: .55; filter: blur(2px); clip-path: inset(0 0 10% 0); }
@@ -2216,6 +2209,6 @@ body.plain-moments .moment-dread .dread-sigil {
 body.plain-moments .moment-dread .dread-sigil { display: none; }
 
 @media (max-width: 640px) {
-  .moment-dread { padding: 26px 18px 24px 22px; }
+  .moment-dread { padding: 42px 18px 24px 22px; }
   .dread-sigil { right: 10px; top: 32px; font-size: 104px; }
 }

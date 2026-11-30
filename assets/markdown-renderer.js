@@ -246,7 +246,7 @@
         sigil.setAttribute('aria-hidden', 'true');
         sigil.textContent = '×';
 
-        box.appendChild(sigil);
+        box.append(sigil);
       }
 
       for (const para of paragraphs) {
