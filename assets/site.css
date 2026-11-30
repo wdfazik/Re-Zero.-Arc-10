@@ -1193,7 +1193,7 @@ body.justify-text .inner-fire p {
   --moment-accent: #ed1738;
   isolation: isolate;
   position: relative;
-  padding: 46px 34px 32px 38px;
+  padding: 30px 34px 32px 38px;
   overflow: hidden;
   color: #ffe8e8;
   border: 1px solid rgba(237, 23, 56, .68);
@@ -1262,7 +1262,6 @@ body.justify-text .inner-fire p {
   position: relative;
   z-index: 1;
 }
-.moment-dread .dread-kicker,
 .moment-dread .dread-sigil {
   position: absolute;
 }
@@ -2207,7 +2206,6 @@ body.plain-moments .moment-dread::after,
 body.plain-moments .moment-dread .dread-sigil {
   animation: none;
 }
-body.plain-moments .moment-dread .dread-kicker,
 body.plain-moments .moment-dread .dread-sigil { display: none; }
 
 @media (max-width: 640px) {
