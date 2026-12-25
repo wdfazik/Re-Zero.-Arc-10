@@ -65,13 +65,54 @@
     }
   };
 
-  function showToast(message) {
+  function showToast(message, { actionLabel, onAction, duration = 2600 } = {}) {
     const el = document.getElementById('site-toast');
     if (!el) return;
-    el.textContent = message;
+
+    // Keep toast inside an open modal <dialog> so showModal() inertness never blocks Undo clicks
+    const host = document.querySelector('dialog[open]') || document.body;
+    if (el.parentElement !== host) {
+      try { if (typeof el.hidePopover === 'function' && el.matches(':popover-open')) el.hidePopover(); } catch {}
+      host.appendChild(el);
+    }
+
+    el.innerHTML = '';
+    const textSpan = document.createElement('span');
+    textSpan.textContent = message;
+    el.appendChild(textSpan);
+
+    const hideToast = () => {
+      el.classList.remove('visible');
+      try { if (typeof el.hidePopover === 'function' && el.matches(':popover-open')) el.hidePopover(); } catch {}
+      if (el.parentElement !== document.body && !document.querySelector('dialog[open]')) {
+        document.body.appendChild(el);
+      }
+    };
+
+    if (actionLabel && typeof onAction === 'function') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'site-toast__action';
+      btn.textContent = actionLabel;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        clearTimeout(toastTimer);
+        hideToast();
+        onAction();
+      });
+      el.appendChild(btn);
+      duration = Math.max(duration, 4800);
+    }
+
+    try {
+      if (typeof el.showPopover === 'function') {
+        if (el.matches(':popover-open')) el.hidePopover();
+        el.showPopover();
+      }
+    } catch {}
     el.classList.add('visible');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('visible'), 2400);
+    toastTimer = setTimeout(hideToast, duration);
   }
   global.BunkoReader.showToast = showToast;
 
@@ -495,6 +536,15 @@
             volPill.className = 'ch-pill ch-pill--vol';
             volPill.textContent = ch.volume;
             badges.appendChild(volPill);
+          }
+
+          const bmCount = global.BunkoReader.getChapterBookmarkCount?.(ch.id) || 0;
+          if (bmCount > 0) {
+            const bmPill = document.createElement('span');
+            bmPill.className = 'ch-pill ch-pill--bm';
+            bmPill.title = `Закладок в главе: ${bmCount}`;
+            bmPill.textContent = `Закладок: ${bmCount}`;
+            badges.appendChild(bmPill);
           }
 
           const status = document.createElement('span');
@@ -970,7 +1020,10 @@
   function renderRoute(chapterId, opts = {}) {
     if (!manifest) return;
     if (chapterId) renderChapterView(chapterId, opts);
-    else renderTocView();
+    else {
+      renderTocView();
+      global.BunkoReader.syncBookmarkHeader?.();
+    }
   }
 
   function bootstrap() {
@@ -990,9 +1043,13 @@
     initSettings({ onAnimChange: setAnimationsEnabled });
     initBookmarks({
       getCurrentChapter: () => (currentChapterId ? chaptersById.get(currentChapterId) : null),
+      getManifest: () => manifest,
       onJump: (chId, blockIdx) => {
         if (chId === currentChapterId) scrollToBookmarkBlock(blockIdx);
         else navigateTo(chId, { bookmarkBlock: blockIdx });
+      },
+      onTocRefresh: () => {
+        if (!currentChapterId) renderTocView();
       },
     });
 
