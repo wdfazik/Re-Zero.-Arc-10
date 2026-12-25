@@ -34,6 +34,8 @@
     'battle',
   ]);
 
+  const DIVIDER_LINE_RE = /^(?:---|[※*△▼─—=]{3,})$/;
+
   function isSafeImageUrl(rawUrl) {
     const trimmed = rawUrl.trim();
     if (!trimmed) return false;
@@ -358,7 +360,7 @@
         continue;
       }
 
-      if (line === '---') {
+      if (DIVIDER_LINE_RE.test(line)) {
         fragment.appendChild(createDivider());
         i += 1;
         continue;
@@ -423,7 +425,7 @@
         const next = lines[i].trim();
         if (
           !next ||
-          next === '---' ||
+          DIVIDER_LINE_RE.test(next) ||
           next.startsWith(':::') ||
           next.startsWith('@') ||
           next.startsWith('> ') ||
