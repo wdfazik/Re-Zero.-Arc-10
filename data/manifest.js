@@ -638,8 +638,22 @@ window.REZERO_MANIFEST = {
       "endLabel": "Конец главы"
     },
     {
-      "id": "10-38",
+      "id": "10-prologue4",
       "order": 44,
+      "phaseId": "phase-4",
+      "volume": "Том 47",
+      "number": "Пролог",
+      "badge": "P",
+      "title": "Re:Zero — Арка 10, Пролог",
+      "headerTitle": "Праздничный кубок",
+      "cardTitle": "Праздничный кубок",
+      "subtitle": "«Праздничный кубок»",
+      "kanji": "祝杯",
+      "endLabel": "Конец пролога"
+    },
+    {
+      "id": "10-38",
+      "order": 45,
       "phaseId": "phase-4",
       "volume": "Том 47",
       "number": "Глава 38",
@@ -653,7 +667,7 @@ window.REZERO_MANIFEST = {
     },
     {
       "id": "10-39",
-      "order": 45,
+      "order": 46,
       "phaseId": "phase-4",
       "volume": "Том 47",
       "number": "Глава 39",
@@ -667,7 +681,7 @@ window.REZERO_MANIFEST = {
     },
     {
       "id": "10-40",
-      "order": 46,
+      "order": 47,
       "phaseId": "phase-4",
       "volume": "Том 47",
       "number": "Глава 40",
@@ -681,7 +695,7 @@ window.REZERO_MANIFEST = {
     },
     {
       "id": "10-41",
-      "order": 47,
+      "order": 48,
       "phaseId": "phase-4",
       "volume": "Том 47",
       "number": "Глава 41",
@@ -695,7 +709,7 @@ window.REZERO_MANIFEST = {
     },
     {
       "id": "10-42",
-      "order": 48,
+      "order": 49,
       "phaseId": "phase-4",
       "volume": "Том 47",
       "number": "Глава 42",
@@ -709,7 +723,7 @@ window.REZERO_MANIFEST = {
     },
     {
       "id": "10-43",
-      "order": 49,
+      "order": 50,
       "phaseId": "phase-4",
       "volume": "Том 47",
       "number": "Глава 43",
@@ -723,7 +737,7 @@ window.REZERO_MANIFEST = {
     },
     {
       "id": "10-44",
-      "order": 50,
+      "order": 51,
       "phaseId": "phase-4",
       "volume": "Том 47",
       "number": "Глава 44",
@@ -737,7 +751,7 @@ window.REZERO_MANIFEST = {
     },
     {
       "id": "10-45",
-      "order": 51,
+      "order": 52,
       "phaseId": "phase-4",
       "volume": "Том 47",
       "number": "Глава 45",
@@ -751,7 +765,7 @@ window.REZERO_MANIFEST = {
     },
     {
       "id": "10-46",
-      "order": 52,
+      "order": 53,
       "phaseId": "phase-4",
       "volume": "Том 47",
       "number": "Глава 46",
@@ -765,7 +779,7 @@ window.REZERO_MANIFEST = {
     },
     {
       "id": "10-47",
-      "order": 53,
+      "order": 54,
       "phaseId": "phase-4",
       "volume": "Том 47",
       "number": "Глава 47",
@@ -779,7 +793,7 @@ window.REZERO_MANIFEST = {
     },
     {
       "id": "10-48",
-      "order": 54,
+      "order": 55,
       "phaseId": "phase-4",
       "volume": "Том 47",
       "number": "Глава 48",
@@ -793,7 +807,7 @@ window.REZERO_MANIFEST = {
     },
     {
       "id": "10-49",
-      "order": 55,
+      "order": 56,
       "phaseId": "phase-4",
       "volume": "Том 47",
       "number": "Глава 49",
@@ -807,7 +821,7 @@ window.REZERO_MANIFEST = {
     },
     {
       "id": "10-50",
-      "order": 56,
+      "order": 57,
       "phaseId": "phase-4",
       "volume": "Том 47",
       "number": "Глава 50",
