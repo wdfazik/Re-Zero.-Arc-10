@@ -236,7 +236,8 @@
     pendingLoads.set(chapterId, { promise, resolve: resolveFn, reject: rejectFn });
 
     const script = document.createElement('script');
-    script.src = `data/chapters/${encodeURIComponent(chapterId)}.js`;
+    const cacheBust = IS_FILE_PROTOCOL ? '' : '?v=2';
+    script.src = `data/chapters/${encodeURIComponent(chapterId)}.js${cacheBust}`;
     script.async = true;
     script.onload = () => {
       script.remove();

@@ -968,26 +968,26 @@ body.mode-toc #progress-bar { opacity: 0; }
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 16px;
+  gap: 18px;
   width: 100%;
-  margin: 40px auto;
+  margin: 42px auto;
   text-align: center;
   color: var(--ink-muted);
 }
 .bunko-prose .divider-line {
   flex: 1;
-  max-width: 120px;
+  max-width: 140px;
   height: 1px;
-  background: linear-gradient(90deg, transparent, var(--line-strong), transparent);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 42%, var(--line-strong)), transparent);
 }
 .bunko-prose .divider-sigil {
-  font-size: 13px;
+  font-size: 15px;
   letter-spacing: 0.35em;
   padding-left: 0.35em;
   white-space: nowrap;
   flex-shrink: 0;
   color: var(--accent);
-  opacity: 0.72;
+  opacity: 0.82;
 }
 
 /* Illustrations (Requirement 5: zero alt captions from code!) */
