@@ -1,8 +1,7 @@
 /**
- * Single-Page Application router and reader controller for Re:Zero Arc 10.
- * Loads chapter data lazily via dynamic <script> registration (data/chapters/<id>.js),
- * working seamlessly on both https:// (GitHub Pages) and direct file:/// double-click
- * with zero per-chapter HTML files and zero CORS errors.
+ * Main SPA router, Bunko bookshelf TOC, reader, quick-jump drawer,
+ * and Illustration Gallery for Re:Zero Arc 10 — Bunko Edition.
+ * Works identically on https:// (GitHub Pages) and direct file:/// double-click.
  */
 (function (global) {
   'use strict';
@@ -10,14 +9,16 @@
   const {
     renderChapterMarkdown,
     extractChapterIllustrations,
+    initEffects,
+    observeReveals,
+    setAnimationsEnabled,
     initSettings,
     readStorage,
     writeStorage,
-    initEffects,
-    observeChapterSpecials,
-    observeReveals,
-    setAnimationsEnabled,
-  } = global.ReZeroReader;
+    initBookmarks,
+    indexBookmarkBlocks,
+    scrollToBookmarkBlock,
+  } = global.BunkoReader;
 
   const PROGRESS_KEY = 'rezero-reading-progress';
   const IS_FILE_PROTOCOL = window.location.protocol === 'file:';
@@ -25,39 +26,54 @@
   let manifest = null;
   const chaptersById = new Map();
   const chapterCache = new Map();
-  const pendingChapterLoads = new Map();
+  const pendingLoads = new Map();
+
   let currentChapterId = null;
+  let selectedPhaseId = null;
+  let tocSearchQuery = '';
   let renderToken = 0;
-  let galleryDialog = null;
-  let galleryGrid = null;
-  let galleryStatus = null;
-  let gallerySearch = null;
-  let galleryFilterEmpty = null;
-  let galleryActiveCard = null;
-  let galleryViewer = null;
-  let galleryItems = [];
+  let toastTimer = null;
+
+  // Gallery state
   const galleryChapterResults = new Map();
+  let galleryItems = [];
   let galleryLoaded = false;
   let galleryLoadPromise = null;
-  let galleryFailedChapters = 0;
   let galleryActiveIndex = 0;
+  let galleryPhaseFilter = 'all';
+  let gallerySearchQuery = '';
 
-  const heroSection = document.getElementById('hero-section');
   const mainEl = document.getElementById('main-content');
-  const navEl = document.getElementById('chapter-nav');
   const headerTitleEl = document.getElementById('header-title');
-  const headerPovEl = document.getElementById('pov-indicator');
-  const headerHomeLink = document.getElementById('header-home-link');
+  const homeLinkEl = document.getElementById('header-home-link');
+  const spineEl = document.getElementById('tategaki-spine');
+  const drawerOpenBtn = document.getElementById('drawer-open-btn');
+  const drawerCloseBtn = document.getElementById('drawer-close-btn');
+  const drawerEl = document.getElementById('chapter-drawer');
+  const drawerBackdrop = document.getElementById('chapter-drawer-backdrop');
+  const drawerSearchEl = document.getElementById('drawer-search');
+  const drawerListEl = document.getElementById('chapter-drawer-list');
+  const lightboxDialog = document.getElementById('lightbox-dialog');
+  const lightboxImg = document.getElementById('lightbox-img');
 
-  // Global callback invoked by lazily-loaded data/chapters/<id>.js files
   global.REZERO_REGISTER_CHAPTER = function registerChapter(chapterId, markdownText) {
     chapterCache.set(chapterId, markdownText);
-    const pending = pendingChapterLoads.get(chapterId);
+    const pending = pendingLoads.get(chapterId);
     if (pending) {
       pending.resolve(markdownText);
-      pendingChapterLoads.delete(chapterId);
+      pendingLoads.delete(chapterId);
     }
   };
+
+  function showToast(message) {
+    const el = document.getElementById('site-toast');
+    if (!el) return;
+    el.textContent = message;
+    el.classList.add('visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('visible'), 2400);
+  }
+  global.BunkoReader.showToast = showToast;
 
   function loadProgress() {
     const raw = readStorage(PROGRESS_KEY);
@@ -73,95 +89,93 @@
     }
   }
 
-  function recordChapterVisit(chapterId) {
-    const progress = loadProgress();
-    const visitedSet = new Set(progress.visited);
-    visitedSet.add(chapterId);
-    writeStorage(
-      PROGRESS_KEY,
-      JSON.stringify({
-        lastChapter: chapterId,
-        visited: Array.from(visitedSet),
-      })
-    );
+  function recordVisit(chapterId) {
+    const p = loadProgress();
+    const set = new Set(p.visited);
+    set.add(chapterId);
+    writeStorage(PROGRESS_KEY, JSON.stringify({ lastChapter: chapterId, visited: Array.from(set) }));
+  }
+
+  function plural(n, one, few, many) {
+    const m10 = n % 10;
+    const m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return one;
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+    return many;
+  }
+
+  function estimateMinutes(markdownText) {
+    const words = markdownText
+      .replace(/!\[[^\]]*\]\([^)]+\)/g, ' ')
+      .replace(/\{[a-z-]+:([^}]+)\}/g, '$1')
+      .replace(/[@#:>*_`\-—]+/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean).length;
+    return Math.max(1, Math.round(words / 210));
   }
 
   function getRouteChapterId() {
     const params = new URLSearchParams(window.location.search);
-    const fromQuery = params.get('chapter');
-    if (fromQuery) return fromQuery.trim().toLowerCase();
-
+    const q = params.get('chapter');
+    if (q) return q.trim().toLowerCase();
     const hash = window.location.hash.replace(/^#/, '').trim();
-    const hashParams = new URLSearchParams(hash);
-    const hashChapter = hashParams.get('chapter');
-    if (hashChapter) return hashChapter.trim().toLowerCase();
-    if (/^10-[a-z0-9-]+$/i.test(hash)) {
-      return hash.toLowerCase();
-    }
+    const hp = new URLSearchParams(hash);
+    const h = hp.get('chapter');
+    if (h) return h.trim().toLowerCase();
+    if (/^10-[a-z0-9-]+$/i.test(hash)) return hash.toLowerCase();
     return null;
   }
 
   function getRouteIllustrationIndex() {
     const params = new URLSearchParams(window.location.search);
-    const value = params.get('illustration')
+    const val = params.get('illustration')
       || new URLSearchParams(window.location.hash.replace(/^#/, '')).get('illustration');
-    if (!value || !/^\d+$/.test(value)) return null;
-    const index = Number(value);
-    return Number.isSafeInteger(index) && index > 0 ? index : null;
+    if (!val || !/^\d+$/.test(val)) return null;
+    const n = Number(val);
+    return Number.isSafeInteger(n) && n > 0 ? n : null;
   }
 
-  function buildChapterHref(chapterId) {
-    if (!chapterId) {
-      return IS_FILE_PROTOCOL ? '#toc' : 'index.html';
-    }
+  function buildChapterHref(chapterId, illustrationIndex = null) {
+    if (!chapterId) return IS_FILE_PROTOCOL ? '#toc' : 'index.html';
+    const suffix = illustrationIndex ? `&illustration=${illustrationIndex}` : '';
     return IS_FILE_PROTOCOL
-      ? `#chapter=${encodeURIComponent(chapterId)}`
-      : `?chapter=${encodeURIComponent(chapterId)}`;
+      ? `#chapter=${encodeURIComponent(chapterId)}${suffix}`
+      : `?chapter=${encodeURIComponent(chapterId)}${suffix}`;
   }
 
-  function navigateTo(chapterId, { replace = false, illustrationIndex = null } = {}) {
-    const safeIllustrationIndex = Number.isInteger(illustrationIndex) && illustrationIndex > 0
-      ? illustrationIndex
-      : null;
+  function navigateTo(chapterId, { illustrationIndex = null, bookmarkBlock = null } = {}) {
+    const safeIll = Number.isInteger(illustrationIndex) && illustrationIndex > 0 ? illustrationIndex : null;
     if (IS_FILE_PROTOCOL) {
-      const targetHash = chapterId
-        ? `#chapter=${encodeURIComponent(chapterId)}${safeIllustrationIndex ? `&illustration=${safeIllustrationIndex}` : ''}`
-        : '#';
-      if (replace) {
-        window.location.replace(targetHash);
-      } else if (window.location.hash !== targetHash) {
-        window.location.hash = targetHash;
+      const target = chapterId
+        ? `#chapter=${encodeURIComponent(chapterId)}${safeIll ? `&illustration=${safeIll}` : ''}`
+        : '#toc';
+      if (window.location.hash !== target) {
+        window.location.hash = target;
+      } else {
+        renderRoute(chapterId, { bookmarkBlock });
       }
-      renderRoute(chapterId);
+      if (bookmarkBlock != null) {
+        pendingBookmarkJump = { chapterId, blockIndex: bookmarkBlock };
+      }
       return;
     }
 
-    const href = chapterId
-      ? `?chapter=${encodeURIComponent(chapterId)}${safeIllustrationIndex ? `&illustration=${safeIllustrationIndex}` : ''}`
+    const url = chapterId
+      ? `?chapter=${encodeURIComponent(chapterId)}${safeIll ? `&illustration=${safeIll}` : ''}`
       : './';
     try {
-      if (replace) {
-        window.history.replaceState({ chapterId }, '', href);
-      } else {
-        window.history.pushState({ chapterId }, '', href);
-      }
+      window.history.pushState({ chapterId }, '', url);
     } catch {
-      window.location.hash = chapterId
-        ? `chapter=${encodeURIComponent(chapterId)}${safeIllustrationIndex ? `&illustration=${safeIllustrationIndex}` : ''}`
-        : '';
+      window.location.hash = chapterId ? `chapter=${encodeURIComponent(chapterId)}` : 'toc';
     }
-    renderRoute(chapterId);
+    renderRoute(chapterId, { bookmarkBlock });
   }
 
-  function handleSpaLinkClick(event, chapterId) {
-    if (
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
+  let pendingBookmarkJump = null;
+
+  function handleLinkClick(event, chapterId) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
       return;
     }
     event.preventDefault();
@@ -169,12 +183,8 @@
   }
 
   function loadChapterMarkdown(chapterId) {
-    if (chapterCache.has(chapterId)) {
-      return Promise.resolve(chapterCache.get(chapterId));
-    }
-    if (pendingChapterLoads.has(chapterId)) {
-      return pendingChapterLoads.get(chapterId).promise;
-    }
+    if (chapterCache.has(chapterId)) return Promise.resolve(chapterCache.get(chapterId));
+    if (pendingLoads.has(chapterId)) return pendingLoads.get(chapterId).promise;
 
     let resolveFn;
     let rejectFn;
@@ -182,991 +192,846 @@
       resolveFn = resolve;
       rejectFn = reject;
     });
-    pendingChapterLoads.set(chapterId, { promise, resolve: resolveFn, reject: rejectFn });
+    pendingLoads.set(chapterId, { promise, resolve: resolveFn, reject: rejectFn });
 
     const script = document.createElement('script');
     script.src = `data/chapters/${encodeURIComponent(chapterId)}.js`;
     script.async = true;
-    script.addEventListener('load', () => {
+    script.onload = () => {
       script.remove();
-      if (!chapterCache.has(chapterId) && pendingChapterLoads.has(chapterId)) {
-        pendingChapterLoads.delete(chapterId);
-        rejectFn(new Error('Глава не зарегистрировала содержимое'));
+      if (!chapterCache.has(chapterId) && pendingLoads.has(chapterId)) {
+        pendingLoads.delete(chapterId);
+        rejectFn(new Error('Глава не зарегистрировала текст'));
       }
-    });
-    script.addEventListener('error', () => {
+    };
+    script.onerror = () => {
       script.remove();
-      if (pendingChapterLoads.has(chapterId)) {
-        pendingChapterLoads.delete(chapterId);
-        rejectFn(new Error(`Не удалось загрузить файл data/chapters/${chapterId}.js`));
+      if (pendingLoads.has(chapterId)) {
+        pendingLoads.delete(chapterId);
+        rejectFn(new Error(`Не удалось загрузить data/chapters/${chapterId}.js`));
       }
-    });
+    };
     document.head.appendChild(script);
-
     return promise;
   }
 
-  function prefetchNextChapter(chapterId) {
-    const list = manifest?.chapters || [];
-    const idx = list.findIndex((c) => c.id === chapterId);
-    if (idx === -1 || idx + 1 >= list.length) return;
-    const nextId = list[idx + 1].id;
+  function prefetchNext(chapterId) {
+    const idx = manifest.chapters.findIndex((c) => c.id === chapterId);
+    if (idx === -1 || idx + 1 >= manifest.chapters.length) return;
+    const nextId = manifest.chapters[idx + 1].id;
     if (chapterCache.has(nextId)) return;
-
-    const schedule = window.requestIdleCallback || ((cb) => setTimeout(cb, 1200));
-    schedule(() => {
-      loadChapterMarkdown(nextId).catch(() => {});
-    });
+    const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 1200));
+    idle(() => loadChapterMarkdown(nextId).catch(() => {}));
   }
 
-  function createHeroArc(arc) {
-    const wrap = document.createElement('div');
-    wrap.className = 'arc-title-block';
-
-    const kanji = document.createElement('div');
-    kanji.className = 'arc-kanji';
-    kanji.textContent = arc.kanji;
-
-    const label = document.createElement('div');
-    label.className = 'arc-label';
-    label.textContent = arc.series;
-
-    const h1 = document.createElement('h1');
-    h1.className = 'arc-num';
-    h1.textContent = arc.number;
-
-    const title = document.createElement('div');
-    title.className = 'arc-title';
-    title.textContent = arc.subtitle;
-
-    const tagline = document.createElement('div');
-    tagline.className = 'arc-tagline';
-    tagline.textContent = arc.tagline;
-
-    const hint = document.createElement('a');
-    hint.className = 'scroll-hint';
-    hint.href = '#main-content';
-    hint.textContent = '↓ К главам';
-    hint.addEventListener('click', (e) => {
-      e.preventDefault();
-      mainEl.scrollIntoView({ behavior: document.body.classList.contains('no-anim') ? 'instant' : 'smooth' });
-    });
-
-    const scrollDown = document.createElement('div');
-    scrollDown.className = 'scroll-down';
-    scrollDown.setAttribute('aria-hidden', 'true');
-    const ch1 = document.createElement('div');
-    ch1.className = 'scroll-chevron';
-    const ch2 = document.createElement('div');
-    ch2.className = 'scroll-chevron scroll-chevron-secondary';
-    scrollDown.append(ch1, ch2);
-
-    wrap.append(kanji, label, h1, title, tagline, hint, scrollDown);
-    return wrap;
+  /* ==========================================================================
+     QUICK-JUMP CHAPTER DRAWER
+     ========================================================================== */
+  function toggleDrawer(open) {
+    drawerEl?.classList.toggle('open', open);
+    drawerBackdrop?.classList.toggle('open', open);
+    drawerEl?.setAttribute('aria-hidden', String(!open));
+    if (open) {
+      renderDrawerList();
+      drawerSearchEl?.focus();
+    }
   }
 
-  function createHeroChapter(chapter, arc) {
-    const wrap = document.createElement('div');
-    wrap.className = 'chapter-title-block';
+  function renderDrawerList() {
+    if (!drawerListEl || !manifest) return;
+    const prog = loadProgress();
+    const visited = new Set(prog.visited);
+    const q = (drawerSearchEl?.value || '').trim().toLocaleLowerCase('ru');
+    const frag = document.createDocumentFragment();
 
-    const kanji = document.createElement('div');
-    kanji.className = 'chapter-kanji';
-    kanji.textContent = chapter.kanji;
+    for (const phase of manifest.phases) {
+      const chs = manifest.chapters.filter((c) => {
+        if (c.phaseId !== phase.id) return false;
+        if (!q) return true;
+        return `${c.number} ${c.cardTitle} ${c.volume}`.toLocaleLowerCase('ru').includes(q);
+      });
+      if (!chs.length) continue;
 
-    const arcLabel = document.createElement('div');
-    arcLabel.className = 'chapter-arc';
-    arcLabel.textContent = `${arc.series} · ${arc.number}`;
+      const label = document.createElement('div');
+      label.className = 'drawer-vol-label';
+      label.textContent = `${phase.volume} · ${phase.title}`;
+      frag.appendChild(label);
 
-    const h1 = document.createElement('h1');
-    h1.className = 'chapter-num';
-    h1.textContent = chapter.number;
+      for (const ch of chs) {
+        const a = document.createElement('a');
+        a.className = 'drawer-ch-link' + (ch.id === currentChapterId ? ' is-current' : '');
+        a.href = buildChapterHref(ch.id);
 
-    const sub = document.createElement('div');
-    sub.className = 'chapter-subtitle';
-    sub.textContent = chapter.subtitle;
+        const left = document.createElement('span');
+        left.className = 'drawer-ch-link__left';
+        const num = document.createElement('span');
+        num.className = 'drawer-ch-link__num';
+        num.textContent = ch.number;
+        const name = document.createElement('span');
+        name.className = 'drawer-ch-link__name';
+        name.textContent = ch.cardTitle;
+        left.append(num, name);
+        a.appendChild(left);
 
-    const hint = document.createElement('a');
-    hint.className = 'scroll-hint';
-    hint.href = '#main-content';
-    hint.textContent = '↓ Читать';
-    hint.addEventListener('click', (e) => {
-      e.preventDefault();
-      mainEl.scrollIntoView({ behavior: document.body.classList.contains('no-anim') ? 'instant' : 'smooth' });
-    });
+        if (visited.has(ch.id)) {
+          const done = document.createElement('span');
+          done.className = 'drawer-ch-link__done';
+          done.textContent = '✓';
+          done.title = 'Прочитано';
+          a.appendChild(done);
+        }
 
-    const scrollDown = document.createElement('div');
-    scrollDown.className = 'scroll-down';
-    scrollDown.setAttribute('aria-hidden', 'true');
-    const ch1 = document.createElement('div');
-    ch1.className = 'scroll-chevron';
-    const ch2 = document.createElement('div');
-    ch2.className = 'scroll-chevron scroll-chevron-secondary';
-    scrollDown.append(ch1, ch2);
+        a.addEventListener('click', (e) => {
+          e.preventDefault();
+          toggleDrawer(false);
+          navigateTo(ch.id);
+        });
+        frag.appendChild(a);
+      }
+    }
 
-    wrap.append(kanji, arcLabel, h1, sub, hint, scrollDown);
-    return wrap;
+    drawerListEl.replaceChildren(frag);
   }
 
-  function createDividerEl() {
-    const div = document.createElement('div');
-    div.className = 'section-divider reveal';
-    div.setAttribute('aria-hidden', 'true');
-    const l1 = document.createElement('span');
-    l1.className = 'divider-line';
-    const sig = document.createElement('span');
-    sig.className = 'divider-sigil';
-    sig.textContent = '△▼△▼△▼△';
-    const l2 = document.createElement('span');
-    l2.className = 'divider-line';
-    div.append(l1, sig, l2);
-    return div;
-  }
-
-  function createChapterCard(chapter, isVisited) {
-    const link = document.createElement('a');
-    link.className = isVisited ? 'chapter-card available visited' : 'chapter-card available';
-    link.href = buildChapterHref(chapter.id);
-    link.addEventListener('click', (e) => handleSpaLinkClick(e, chapter.id));
-
-    const num = document.createElement('div');
-    num.className = 'card-num';
-    num.textContent = chapter.badge;
-
-    const body = document.createElement('div');
-    body.className = 'card-body';
-
-    const title = document.createElement('div');
-    title.className = 'card-title';
-    title.textContent = chapter.cardTitle;
-
-    const status = document.createElement('div');
-    status.className = 'card-status status-available';
-    status.textContent = isVisited ? 'Прочитано · Открыть' : 'Читать';
-
-    body.append(title, status);
-
-    const arrow = document.createElement('div');
-    arrow.className = 'card-arrow';
-    arrow.setAttribute('aria-hidden', 'true');
-    arrow.textContent = '›';
-
-    link.append(num, body, arrow);
-    return link;
-  }
-
-  function createLockedCard(numVal) {
-    const card = document.createElement('div');
-    card.className = 'chapter-card locked';
-    card.setAttribute('aria-disabled', 'true');
-
-    const num = document.createElement('div');
-    num.className = 'card-num';
-    num.textContent = String(numVal).padStart(2, '0');
-
-    const body = document.createElement('div');
-    body.className = 'card-body';
-
-    const title = document.createElement('div');
-    title.className = 'card-title';
-    title.textContent = `Глава ${numVal}`;
-
-    const status = document.createElement('div');
-    status.className = 'card-status status-locked';
-    status.textContent = 'Не залита';
-
-    body.append(title, status);
-
-    const lock = document.createElement('div');
-    lock.className = 'card-lock';
-    lock.setAttribute('aria-hidden', 'true');
-    lock.textContent = '⌘';
-
-    card.append(num, body, lock);
-    return card;
-  }
-
+  /* ==========================================================================
+     BUNKO BOOKSHELF TOC (Russian-clear badges & labels)
+     ========================================================================== */
   function renderTocView() {
     currentChapterId = null;
     document.body.classList.remove('mode-reader');
     document.body.classList.add('mode-toc');
+    if (drawerOpenBtn) drawerOpenBtn.hidden = true;
 
     const { arc, phases, chapters } = manifest;
     document.title = `Re:Zero — ${arc.number} · ${arc.title}`;
-    headerTitleEl.textContent = arc.title;
-    headerPovEl.textContent = arc.volumesLabel;
-    navEl.hidden = true;
-    navEl.replaceChildren();
+    if (headerTitleEl) headerTitleEl.textContent = arc.title;
+    if (spineEl) spineEl.textContent = `${arc.kanjiCompact}・第十章`;
 
-    heroSection.replaceChildren(createHeroArc(arc));
+    const prog = loadProgress();
+    const visited = new Set(prog.visited);
+    const total = chapters.length;
+    const readTotal = chapters.filter((c) => visited.has(c.id)).length;
+    const readPct = total ? Math.round((readTotal / total) * 100) : 0;
 
-    const frag = document.createDocumentFragment();
-    const progress = loadProgress();
-    const visitedSet = new Set(progress.visited);
-
-    const synopsis = document.createElement('section');
-    synopsis.className = 'synopsis-block reveal';
-    const synLabel = document.createElement('div');
-    synLabel.className = 'synopsis-label';
-    synLabel.textContent = 'Об арке';
-    const synText = document.createElement('p');
-    synText.className = 'synopsis-text';
-    synText.textContent = arc.synopsis;
-    synopsis.append(synLabel, synText);
-    frag.appendChild(synopsis);
-
-    if (progress.lastChapter && chaptersById.has(progress.lastChapter)) {
-      const lastCh = chaptersById.get(progress.lastChapter);
-      const resume = document.createElement('a');
-      resume.className = 'resume-card reveal';
-      resume.href = buildChapterHref(lastCh.id);
-      resume.addEventListener('click', (e) => handleSpaLinkClick(e, lastCh.id));
-
-      const meta = document.createElement('div');
-      meta.className = 'resume-meta';
-      const rLabel = document.createElement('span');
-      rLabel.className = 'resume-label';
-      rLabel.textContent = 'Продолжить чтение';
-      const rTitle = document.createElement('span');
-      rTitle.className = 'resume-title';
-      rTitle.textContent = `${lastCh.number} · ${lastCh.cardTitle}`;
-      meta.append(rLabel, rTitle);
-
-      const action = document.createElement('span');
-      action.className = 'resume-action';
-      action.textContent = 'Открыть →';
-
-      resume.append(meta, action);
-      frag.appendChild(resume);
+    if (!selectedPhaseId) {
+      const lastCh = prog.lastChapter ? chaptersById.get(prog.lastChapter) : null;
+      selectedPhaseId = lastCh ? lastCh.phaseId : phases[phases.length - 1].id;
     }
 
-    const volTag = document.createElement('div');
-    volTag.className = 'volume-tag reveal';
-    volTag.textContent = arc.volumesTag;
-    frag.appendChild(volTag);
+    const resumeCh = (prog.lastChapter && chaptersById.get(prog.lastChapter)) || chapters[0];
 
-    frag.appendChild(createDividerEl());
+    const sheet = document.createElement('div');
+    sheet.className = 'bunko-sheet view-enter';
 
-    const toolbar = document.createElement('div');
-    toolbar.className = 'toc-toolbar reveal';
+    // Hero
+    const hero = document.createElement('section');
+    hero.className = 'bunko-hero';
+    hero.innerHTML = `
+      <div>
+        <div class="bunko-series">${arc.series} · ${arc.number}</div>
+        <h1 class="bunko-title">${arc.title}</h1>
+        <div class="bunko-tagline">${arc.tagline}</div>
+        <p class="bunko-synopsis">${arc.synopsis}</p>
+      </div>
+      <div class="bunko-hero-kanji" aria-hidden="true">${arc.kanjiCompact}</div>
+    `;
+    sheet.appendChild(hero);
+
+    // Status strip: Continue Reading + Overall Arc Progress
+    const strip = document.createElement('section');
+    strip.className = 'toc-status-strip';
+
+    const resumeLink = document.createElement('a');
+    resumeLink.className = 'resume-banner';
+    resumeLink.href = buildChapterHref(resumeCh.id);
+    resumeLink.innerHTML = `
+      <div>
+        <div class="resume-banner__kicker">${prog.lastChapter ? 'Продолжить чтение' : 'Начать чтение'}</div>
+        <div class="resume-banner__title">${resumeCh.volume} · ${resumeCh.number} — ${resumeCh.cardTitle}</div>
+      </div>
+      <span class="resume-banner__cta">${prog.lastChapter ? 'Открыть →' : 'Читать →'}</span>
+    `;
+    resumeLink.addEventListener('click', (e) => handleLinkClick(e, resumeCh.id));
+
+    const progCard = document.createElement('div');
+    progCard.className = 'arc-progress-card';
+    progCard.innerHTML = `
+      <div class="arc-progress-top">
+        <span>Прогресс по арке</span>
+        <strong>${readTotal} из ${total} (${readPct}%)</strong>
+      </div>
+      <div class="progress-track"><span class="progress-track__fill" style="width:${readPct}%"></span></div>
+      <div style="font-size:12px;color:var(--ink-muted);">${arc.volumesTag}</div>
+    `;
+    strip.append(resumeLink, progCard);
+    sheet.appendChild(strip);
+
+    // Bookshelf header
+    const shelfHead = document.createElement('div');
+    shelfHead.className = 'shelf-head';
+    const shelfH2 = document.createElement('h2');
+    shelfH2.textContent = 'Тома арки';
+    const shelfActions = document.createElement('div');
+    shelfActions.className = 'shelf-actions';
+
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'chip-btn' + (selectedPhaseId === 'all' ? ' active' : '');
+    allBtn.textContent = `Все главы (${total})`;
+
+    const galBtn = document.createElement('button');
+    galBtn.type = 'button';
+    galBtn.className = 'chip-btn';
+    galBtn.textContent = 'Галерея иллюстраций';
+    galBtn.addEventListener('click', openGallery);
+
+    shelfActions.append(allBtn, galBtn);
+    shelfHead.append(shelfH2, shelfActions);
+    sheet.appendChild(shelfHead);
+
+    // 4 Bookshelf Volume Cards
+    const shelfGrid = document.createElement('div');
+    shelfGrid.className = 'shelf-grid';
+    sheet.appendChild(shelfGrid);
+
+    // Chapter toolbar
+    const volToolbar = document.createElement('div');
+    volToolbar.className = 'vol-toolbar';
+    const volTitle = document.createElement('h3');
+    const volRight = document.createElement('div');
+    volRight.className = 'vol-toolbar__right';
     const searchInput = document.createElement('input');
     searchInput.type = 'search';
-    searchInput.className = 'toc-search';
-    searchInput.placeholder = 'Поиск главы по номеру, названию или тому…';
-    searchInput.setAttribute('aria-label', 'Поиск по главам');
+    searchInput.className = 'bunko-input';
+    searchInput.placeholder = 'Поиск по номеру или названию…';
+    searchInput.value = tocSearchQuery;
+    volRight.appendChild(searchInput);
+    volToolbar.append(volTitle, volRight);
+    sheet.appendChild(volToolbar);
 
-    const countBadge = document.createElement('span');
-    countBadge.className = 'toc-count';
-    countBadge.textContent = `Доступно глав: ${chapters.length}`;
+    // Chapter list
+    const listGrid = document.createElement('div');
+    listGrid.className = 'bunko-list';
+    sheet.appendChild(listGrid);
 
-    toolbar.append(searchInput, countBadge, createGalleryButton());
-    frag.appendChild(toolbar);
-
-    const phasesContainer = document.createElement('div');
-    phasesContainer.id = 'toc-phases';
-    frag.appendChild(phasesContainer);
-
-    function renderPhases(queryText) {
-      const q = queryText.trim().toLowerCase();
-      const listFrag = document.createDocumentFragment();
-      let visibleCount = 0;
-
+    function renderShelf() {
+      const frag = document.createDocumentFragment();
       for (const phase of phases) {
-        const section = document.createElement('section');
-        section.className = 'phase-section';
+        const chs = chapters.filter((c) => c.phaseId === phase.id);
+        const doneCount = chs.filter((c) => visited.has(c.id)).length;
+        const pct = chs.length ? Math.round((doneCount / chs.length) * 100) : 0;
 
-        const cards = [];
-        if (phase.lockedRange) {
-          if (!q) {
-            const [start, end] = phase.lockedRange;
-            for (let n = start; n <= end; n++) {
-              cards.push(createLockedCard(n));
-            }
-          }
-        } else {
-          const phaseChapters = chapters.filter((c) => c.phaseId === phase.id);
-          for (const ch of phaseChapters) {
-            const hay = `${ch.number} ${ch.cardTitle} ${ch.headerTitle} ${ch.kanji} ${ch.volume} ${ch.id}`.toLowerCase();
-            if (!q || hay.includes(q)) {
-              cards.push(createChapterCard(ch, visitedSet.has(ch.id)));
-              visibleCount += 1;
-            }
-          }
-        }
-
-        if (!cards.length) continue;
-
-        const pHeader = document.createElement('div');
-        pHeader.className = 'phase-header reveal';
-        const pLabel = document.createElement('div');
-        pLabel.className = 'phase-label';
-        pLabel.textContent = phase.volume;
-        const pName = document.createElement('h2');
-        pName.className = 'phase-name';
-        pName.textContent = phase.title;
-        pHeader.append(pLabel, pName);
-
-        const grid = document.createElement('div');
-        grid.className = 'chapters-grid';
-        grid.append(...cards);
-
-        section.append(pHeader, grid);
-        listFrag.appendChild(section);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'volume-book' + (selectedPhaseId === phase.id ? ' selected' : '');
+        btn.innerHTML = `
+          <div>
+            <div class="book-vol-num">${phase.volume}</div>
+            <div class="book-vol-name">${phase.title}</div>
+            ${doneCount === chs.length && chs.length > 0 ? '<span class="book-vol-complete">✓ Том прочитан</span>' : ''}
+          </div>
+          <div class="book-obi">
+            <span>Прочитано ${doneCount} из ${chs.length}</span>
+            <div class="obi-bar"><span style="width:${pct}%"></span></div>
+          </div>
+        `;
+        btn.addEventListener('click', () => {
+          selectedPhaseId = phase.id;
+          renderShelf();
+          renderChapters(true);
+        });
+        frag.appendChild(btn);
       }
-
-      if (q && visibleCount === 0) {
-        const empty = document.createElement('div');
-        empty.className = 'status-card';
-        const msg = document.createElement('p');
-        msg.className = 'status-message';
-        msg.textContent = `По запросу «${queryText.trim()}» главы не найдены.`;
-        empty.appendChild(msg);
-        listFrag.appendChild(empty);
-      }
-
-      countBadge.textContent = q
-        ? `Найдено: ${visibleCount} из ${chapters.length}`
-        : `Доступно глав: ${chapters.length}`;
-
-      phasesContainer.replaceChildren(listFrag);
-      observeReveals(phasesContainer);
+      shelfGrid.replaceChildren(frag);
+      allBtn.classList.toggle('active', selectedPhaseId === 'all');
     }
 
-    searchInput.addEventListener('input', () => renderPhases(searchInput.value));
+    function renderChapters(animate = false) {
+      const q = tocSearchQuery.trim().toLocaleLowerCase('ru');
+      const phaseObj = phases.find((p) => p.id === selectedPhaseId);
+      volTitle.textContent = q
+        ? `Поиск: «${tocSearchQuery.trim()}»`
+        : (phaseObj ? `${phaseObj.volume} · ${phaseObj.title}` : `Все главы арки (${total})`);
 
-    const endMark = document.createElement('div');
-    endMark.className = 'arc-end-mark reveal';
-    const ek = document.createElement('span');
-    ek.className = 'kanji';
-    ek.textContent = arc.kanjiCompact;
-    const el = document.createElement('span');
-    el.className = 'label';
-    el.textContent = `${arc.number} · ${arc.title}`;
-    endMark.append(ek, el);
-    frag.appendChild(endMark);
+      const filtered = chapters.filter((c) => {
+        if (!q && selectedPhaseId !== 'all' && c.phaseId !== selectedPhaseId) return false;
+        if (!q) return true;
+        return `${c.number} ${c.cardTitle} ${c.headerTitle} ${c.kanji} ${c.volume}`.toLocaleLowerCase('ru').includes(q);
+      });
 
-    mainEl.replaceChildren(frag);
-    renderPhases('');
-    observeReveals(mainEl);
+      const frag = document.createDocumentFragment();
+      if (!filtered.length) {
+        const empty = document.createElement('p');
+        empty.className = 'empty-state';
+        empty.textContent = 'По этому запросу главы не найдены.';
+        frag.appendChild(empty);
+      } else {
+        filtered.forEach((ch, idx) => {
+          const isPrologue = ch.badge === 'P' || ch.number.toLowerCase().startsWith('пролог');
+          const isInterlude = ch.badge === 'I' || ch.number.toLowerCase().startsWith('интерлюдия');
+          const isRead = visited.has(ch.id);
+
+          const a = document.createElement('a');
+          a.className = 'bunko-ch'
+            + (isPrologue ? ' is-prologue' : '')
+            + (isInterlude ? ' is-interlude' : '')
+            + (isRead ? ' is-visited' : '');
+          a.style.setProperty('--i', String(idx));
+          a.href = buildChapterHref(ch.id);
+
+          const top = document.createElement('div');
+          top.className = 'bunko-ch__top';
+
+          const badges = document.createElement('div');
+          badges.className = 'bunko-ch__badges';
+
+          const numPill = document.createElement('span');
+          numPill.className = 'ch-pill ch-pill--num';
+          numPill.textContent = ch.number;
+          badges.appendChild(numPill);
+
+          if (selectedPhaseId === 'all' || q) {
+            const volPill = document.createElement('span');
+            volPill.className = 'ch-pill ch-pill--vol';
+            volPill.textContent = ch.volume;
+            badges.appendChild(volPill);
+          }
+
+          const status = document.createElement('span');
+          status.className = 'ch-status';
+          status.textContent = isRead ? '✓ Прочитано' : 'Читать →';
+
+          top.append(badges, status);
+
+          const title = document.createElement('div');
+          title.className = 'bunko-ch__title';
+          title.textContent = ch.cardTitle;
+
+          const kanji = document.createElement('div');
+          kanji.className = 'bunko-ch__kanji';
+          kanji.textContent = ch.kanji;
+
+          a.append(top, title, kanji);
+          a.addEventListener('click', (e) => handleLinkClick(e, ch.id));
+          frag.appendChild(a);
+        });
+      }
+
+      listGrid.classList.remove('is-animating');
+      listGrid.replaceChildren(frag);
+      if (animate) {
+        void listGrid.offsetWidth;
+        listGrid.classList.add('is-animating');
+      }
+    }
+
+    allBtn.addEventListener('click', () => {
+      selectedPhaseId = 'all';
+      renderShelf();
+      renderChapters(true);
+    });
+
+    searchInput.addEventListener('input', () => {
+      tocSearchQuery = searchInput.value;
+      renderChapters(false);
+    });
+
+    mainEl.replaceChildren(sheet);
+    renderShelf();
+    renderChapters(true);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
-
-  function createGalleryDialog() {
-    const dialog = document.createElement('dialog');
-    dialog.className = 'illustration-gallery';
-    dialog.setAttribute('aria-label', 'Галерея иллюстраций');
-
-    const header = document.createElement('div');
-    header.className = 'gallery-header';
-    const back = document.createElement('button');
-    back.type = 'button';
-    back.className = 'gallery-back';
-    back.textContent = '← Назад';
-    back.setAttribute('aria-label', 'Вернуться к галерее');
-    back.hidden = true;
-    back.addEventListener('click', () => dialog._showGrid());
-
-    const title = document.createElement('h2');
-    title.className = 'gallery-title';
-    title.textContent = 'Иллюстрации арки';
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.className = 'gallery-close';
-    close.setAttribute('aria-label', 'Закрыть галерею');
-    close.textContent = '×';
-    close.addEventListener('click', () => dialog.close());
-    header.append(back, title, close);
-
-    galleryStatus = document.createElement('div');
-    galleryStatus.className = 'gallery-status';
-    galleryStatus.setAttribute('role', 'status');
-    galleryStatus.setAttribute('aria-live', 'polite');
-    galleryStatus.textContent = 'Иллюстрации появятся здесь.';
-
-    galleryGrid = document.createElement('div');
-    galleryGrid.className = 'gallery-grid';
-
-    gallerySearch = document.createElement('input');
-    gallerySearch.type = 'search';
-    gallerySearch.className = 'gallery-search';
-    gallerySearch.placeholder = 'Поиск по описанию или главе…';
-    gallerySearch.setAttribute('aria-label', 'Поиск иллюстраций по описанию или главе');
-    gallerySearch.addEventListener('input', filterGalleryGrid);
-
-    galleryViewer = document.createElement('div');
-    galleryViewer.className = 'gallery-viewer';
-    galleryViewer.setAttribute('role', 'group');
-    galleryViewer.setAttribute('aria-label', 'Просмотр иллюстраций');
-    galleryViewer.tabIndex = -1;
-    galleryViewer.hidden = true;
-
-    const prev = document.createElement('button');
-    prev.type = 'button';
-    prev.className = 'gallery-arrow gallery-prev';
-    prev.setAttribute('aria-label', 'Предыдущее изображение');
-    prev.textContent = '‹';
-    const imageWrap = document.createElement('div');
-    imageWrap.className = 'gallery-image-wrap';
-    const image = document.createElement('img');
-    image.className = 'gallery-full-image';
-    image.alt = '';
-    image.addEventListener('error', () => {
-      if (galleryItems[galleryActiveIndex]?.url !== image.dataset.galleryUrl) return;
-      image.classList.add('gallery-image-failed');
-      image.alt = `Изображение недоступно: ${galleryItems[galleryActiveIndex]?.alt || galleryItems[galleryActiveIndex]?.chapterTitle || ''}`;
-    });
-    const caption = document.createElement('div');
-    caption.className = 'gallery-image-caption';
-    const jump = document.createElement('button');
-    jump.type = 'button';
-    jump.className = 'gallery-jump-link';
-    jump.textContent = '↗ К месту в главе';
-    jump.addEventListener('click', () => {
-      const item = galleryItems[galleryActiveIndex];
-      if (!item) return;
-      dialog.close();
-      navigateTo(item.chapterId, { illustrationIndex: item.index });
-    });
-    imageWrap.append(image, caption, jump);
-    const next = document.createElement('button');
-    next.type = 'button';
-    next.className = 'gallery-arrow gallery-next';
-    next.setAttribute('aria-label', 'Следующее изображение');
-    next.textContent = '›';
-    galleryViewer.append(prev, imageWrap, next);
-
-    function showImage(index) {
-      if (!galleryItems.length) return;
-      galleryActiveIndex = (index + galleryItems.length) % galleryItems.length;
-      const item = galleryItems[galleryActiveIndex];
-      image.dataset.galleryUrl = item.url;
-      image.src = item.url;
-      image.alt = item.alt || item.chapterTitle;
-      image.classList.remove('gallery-image-failed');
-      caption.textContent = [item.alt, item.chapterNumber, item.chapterTitle]
-        .filter(Boolean).join(' · ');
-      galleryStatus.textContent = `${galleryActiveIndex + 1} из ${galleryItems.length}`;
-      galleryViewer.setAttribute('aria-label', `Иллюстрация ${galleryActiveIndex + 1} из ${galleryItems.length}`);
-      gallerySearch.hidden = true;
-      back.hidden = false;
-      galleryViewer.classList.remove('gallery-view-exit');
-      galleryViewer.classList.add('gallery-view-enter');
-      image.classList.remove('gallery-image-enter');
-      void image.offsetWidth;
-      image.classList.add('gallery-image-enter');
-    }
-
-    function showGrid() {
-      galleryViewer.hidden = true;
-      galleryViewer.classList.remove('gallery-view-enter');
-      galleryGrid.hidden = false;
-      gallerySearch.hidden = false;
-      galleryGrid.classList.remove('gallery-grid-enter');
-      void galleryGrid.offsetWidth;
-      galleryGrid.classList.add('gallery-grid-enter');
-      back.hidden = true;
-      updateGalleryStatus();
-      if (galleryActiveCard && !galleryActiveCard.hidden) galleryActiveCard.focus();
-      else gallerySearch.focus();
-    }
-
-    prev.addEventListener('click', () => showImage(galleryActiveIndex - 1));
-    next.addEventListener('click', () => showImage(galleryActiveIndex + 1));
-    let pointerStart = null;
-    galleryViewer.addEventListener('pointerdown', (event) => {
-      pointerStart = event.pointerType === 'touch' && !event.target.closest('button')
-        ? { x: event.clientX, y: event.clientY }
-        : null;
-    });
-    galleryViewer.addEventListener('pointerup', (event) => {
-      if (!pointerStart) return;
-      const deltaX = event.clientX - pointerStart.x;
-      const deltaY = event.clientY - pointerStart.y;
-      pointerStart = null;
-      if (Math.abs(deltaX) > 45 && Math.abs(deltaX) > Math.abs(deltaY) * 1.2) {
-        showImage(galleryActiveIndex + (deltaX < 0 ? 1 : -1));
-      }
-    });
-    galleryViewer.addEventListener('pointercancel', () => { pointerStart = null; });
-
-    dialog.addEventListener('keydown', (event) => {
-      if (galleryViewer.hidden) return;
-      if (event.key === 'ArrowLeft') {
-        event.preventDefault();
-        showImage(galleryActiveIndex - 1);
-      } else if (event.key === 'ArrowRight') {
-        event.preventDefault();
-        showImage(galleryActiveIndex + 1);
-      } else if (event.key === 'Backspace') {
-        event.preventDefault();
-        showGrid();
-      } else if (event.key === 'Home') {
-        event.preventDefault();
-        showImage(0);
-      } else if (event.key === 'End') {
-        event.preventDefault();
-        showImage(galleryItems.length - 1);
-      }
-    });
-    dialog.addEventListener('click', (event) => {
-      if (event.target === dialog) dialog.close();
-    });
-
-    dialog.append(header, galleryStatus, gallerySearch, galleryGrid, galleryViewer);
-    document.body.appendChild(dialog);
-    galleryDialog = dialog;
-    dialog._showImage = showImage;
-    dialog._showGrid = showGrid;
-  }
-
-  async function loadGalleryItems() {
-    if (galleryLoadPromise) return galleryLoadPromise;
-    galleryLoadPromise = loadGalleryItemsOnce();
-    try {
-      await galleryLoadPromise;
-    } finally {
-      galleryLoadPromise = null;
-      updateGalleryStatus();
-    }
-  }
-
-  async function loadGalleryItemsOnce() {
-    if (galleryLoaded) return;
-    const chapters = manifest.chapters;
-    const pending = chapters.filter((chapter) => !galleryChapterResults.has(chapter.id));
-    let nextIndex = 0;
-    let completed = galleryChapterResults.size;
-    updateGalleryStatus(`Загружаем главы: ${completed} из ${chapters.length}…`);
-
-    async function worker() {
-      while (nextIndex < pending.length) {
-        const chapter = pending[nextIndex++];
-        try {
-          const markdown = await loadChapterMarkdown(chapter.id);
-          galleryChapterResults.set(chapter.id, {
-            chapter,
-            illustrations: extractChapterIllustrations(markdown),
-          });
-        } catch {
-          // Keep failed chapters out of the result cache so the next open can retry them.
-        }
-        completed += 1;
-        if (completed % 4 === 0 || completed === chapters.length) {
-          updateGalleryStatus(`Обработано глав: ${completed} из ${chapters.length}…`);
-        }
-      }
-    }
-
-    await Promise.all(Array.from({ length: Math.min(4, pending.length) }, () => worker()));
-    galleryLoaded = galleryChapterResults.size === chapters.length;
-    galleryFailedChapters = chapters.length - galleryChapterResults.size;
-    galleryItems = chapters.flatMap((chapter) => {
-      const result = galleryChapterResults.get(chapter.id);
-      if (!result) return [];
-      return result.illustrations.map((illustration) => ({
-        ...illustration,
-        chapterId: chapter.id,
-        chapterNumber: chapter.number,
-        chapterTitle: chapter.cardTitle || chapter.headerTitle || chapter.number,
-        order: chapter.order,
-      }));
-    });
-
-    galleryGrid.replaceChildren();
-    galleryActiveCard = null;
-    galleryFilterEmpty = null;
-
-    for (let index = 0; index < galleryItems.length; index += 1) {
-      const item = galleryItems[index];
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'gallery-thumb';
-      card.style.setProperty('--gallery-item-index', index);
-      card.setAttribute('aria-label', `Открыть иллюстрацию: ${item.alt || item.chapterTitle}`);
-      card.dataset.search = `${item.alt} ${item.chapterNumber} ${item.chapterTitle}`.toLocaleLowerCase('ru');
-
-      const image = document.createElement('img');
-      image.alt = item.alt;
-      image.loading = 'lazy';
-      image.decoding = 'async';
-      image.referrerPolicy = 'no-referrer';
-      image.addEventListener('error', () => {
-        const fallback = document.createElement('span');
-        fallback.className = 'gallery-image-placeholder';
-        fallback.textContent = 'Изображение недоступно';
-        fallback.setAttribute('aria-label', fallback.textContent);
-        image.replaceWith(fallback);
-      });
-
-      const caption = document.createElement('span');
-      caption.className = 'gallery-thumb-caption';
-      caption.textContent = item.alt || 'Без описания';
-      const chapter = document.createElement('span');
-      chapter.className = 'gallery-thumb-chapter';
-      chapter.textContent = `${item.chapterNumber} · ${item.chapterTitle}`;
-
-      card.append(image, caption, chapter);
-      card.addEventListener('click', () => {
-        galleryActiveCard = card;
-        galleryGrid.hidden = true;
-        galleryViewer.hidden = false;
-        galleryViewer.classList.remove('gallery-view-enter');
-        void galleryViewer.offsetWidth;
-        galleryDialog._showImage(index);
-        galleryDialog.querySelector('.gallery-back')?.focus();
-      });
-      galleryGrid.appendChild(card);
-      image.src = item.url;
-    }
-
-    updateGalleryStatus();
-    if (!galleryItems.length && galleryLoaded) {
-      const empty = document.createElement('p');
-      empty.className = 'gallery-empty';
-      empty.textContent = 'В опубликованных главах пока не найдено иллюстраций.';
-      galleryGrid.appendChild(empty);
-    }
-    filterGalleryGrid();
-  }
-
-  function updateGalleryStatus(message = '') {
-    if (!galleryStatus) return;
-    const query = gallerySearch?.value.trim().toLocaleLowerCase('ru') || '';
-    const cards = galleryGrid ? Array.from(galleryGrid.querySelectorAll('.gallery-thumb')) : [];
-    const visibleCount = cards.filter((card) => !card.hidden).length;
-    const countText = query
-      ? `Показано ${visibleCount} из ${galleryItems.length} иллюстраций`
-      : `Найдено иллюстраций: ${galleryItems.length}`;
-    const statusText = message || (galleryFailedChapters
-      ? `${countText}. Не загрузились главы: ${galleryFailedChapters}.`
-      : countText);
-    galleryStatus.replaceChildren(document.createTextNode(statusText));
-
-    if (!message && galleryFailedChapters && !galleryLoadPromise) {
-      const retry = document.createElement('button');
-      retry.type = 'button';
-      retry.className = 'gallery-retry';
-      retry.textContent = 'Повторить';
-      retry.addEventListener('click', async () => {
-        retry.disabled = true;
-        await loadGalleryItems();
-      });
-      galleryStatus.append(' ', retry);
-    }
-  }
-
-  function filterGalleryGrid() {
-    if (!galleryGrid || !gallerySearch) return;
-    const query = gallerySearch.value.trim().toLocaleLowerCase('ru');
-    let visibleCount = 0;
-    for (const card of galleryGrid.querySelectorAll('.gallery-thumb')) {
-      card.hidden = Boolean(query) && !card.dataset.search.includes(query);
-      if (!card.hidden) visibleCount += 1;
-    }
-    galleryFilterEmpty?.remove();
-    galleryFilterEmpty = null;
-    if (query && galleryItems.length && visibleCount === 0) {
-      galleryFilterEmpty = document.createElement('p');
-      galleryFilterEmpty.className = 'gallery-empty gallery-filter-empty';
-      galleryFilterEmpty.textContent = 'По этому запросу ничего не найдено.';
-      galleryGrid.appendChild(galleryFilterEmpty);
-    }
-    if (galleryActiveCard?.hidden) galleryActiveCard = null;
-    updateGalleryStatus();
-  }
-
-  async function openIllustrationGallery() {
-    if (!galleryDialog) createGalleryDialog();
-    galleryDialog.showModal();
-    galleryGrid.hidden = false;
-    galleryViewer.hidden = true;
-    gallerySearch.hidden = false;
-    galleryDialog.querySelector('.gallery-back').hidden = true;
-    if (!galleryLoaded) {
-      galleryGrid.replaceChildren();
-      await loadGalleryItems();
-    } else {
-      updateGalleryStatus();
-    }
-  }
-
-  function createGalleryButton() {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'nav-btn gallery-open-btn';
-    button.textContent = '▧ Галерея';
-    button.setAttribute('aria-label', 'Открыть галерею иллюстраций арки');
-    button.addEventListener('click', openIllustrationGallery);
-    return button;
-  }
-
-  function buildChapterNav(chapterIndex) {
-    const chapters = manifest.chapters;
-    const prev = chapterIndex > 0 ? chapters[chapterIndex - 1] : null;
-    const next = chapterIndex + 1 < chapters.length ? chapters[chapterIndex + 1] : null;
-    const current = chapters[chapterIndex];
-
-    const frag = document.createDocumentFragment();
-    const primaryRow = document.createElement('div');
-    primaryRow.className = 'nav-primary-row';
-
-    if (prev) {
-      const a = document.createElement('a');
-      a.className = 'nav-btn nav-btn-prev';
-      a.href = buildChapterHref(prev.id);
-      a.addEventListener('click', (e) => handleSpaLinkClick(e, prev.id));
-      const icon = document.createElement('span');
-      icon.setAttribute('aria-hidden', 'true');
-      icon.textContent = '←';
-      const text = document.createElement('span');
-      text.textContent = prev.number;
-      a.append(icon, text);
-      primaryRow.appendChild(a);
-    }
-
-    const tocBtn = document.createElement('a');
-    tocBtn.className = 'nav-btn nav-btn-toc';
-    tocBtn.href = buildChapterHref(null);
-    tocBtn.addEventListener('click', (e) => handleSpaLinkClick(e, null));
-    const tocIcon = document.createElement('span');
-    tocIcon.setAttribute('aria-hidden', 'true');
-    tocIcon.textContent = '☰';
-    const tocText = document.createElement('span');
-    tocText.textContent = 'Оглавление';
-    tocBtn.append(tocIcon, tocText);
-    primaryRow.appendChild(tocBtn);
-
-    if (next) {
-      const a = document.createElement('a');
-      a.className = 'nav-btn nav-btn-next';
-      a.href = buildChapterHref(next.id);
-      a.addEventListener('click', (e) => handleSpaLinkClick(e, next.id));
-      const text = document.createElement('span');
-      text.textContent = next.number;
-      const icon = document.createElement('span');
-      icon.setAttribute('aria-hidden', 'true');
-      icon.textContent = '→';
-      a.append(text, icon);
-      primaryRow.appendChild(a);
-    }
-
-    frag.appendChild(primaryRow);
-
-    const jumpRow = document.createElement('div');
-    jumpRow.className = 'nav-jump-row';
-
-    const select = document.createElement('select');
-    select.className = 'nav-jump-select';
-    select.setAttribute('aria-label', 'Быстрый переход к главе');
-    for (const ch of chapters) {
-      const opt = document.createElement('option');
-      opt.value = ch.id;
-      opt.textContent = `${ch.number} — ${ch.cardTitle}`;
-      if (ch.id === current.id) opt.selected = true;
-      select.appendChild(opt);
-    }
-    select.addEventListener('change', () => {
-      if (select.value && select.value !== currentChapterId) {
-        navigateTo(select.value);
-      }
-    });
-    jumpRow.appendChild(select);
-    jumpRow.appendChild(createGalleryButton());
-    frag.appendChild(jumpRow);
-
-    navEl.replaceChildren(frag);
-    navEl.hidden = false;
-  }
-
-  function createChapterEndMark(chapter) {
-    const wrap = document.createElement('div');
-    wrap.className = 'chapter-end-mark reveal';
-
-    const label = document.createElement('div');
-    label.className = 'chapter-end-mark-label';
-    label.textContent = chapter.endLabel || 'Конец главы';
-
-    const kanji = document.createElement('div');
-    kanji.className = 'chapter-end-mark-kanji';
-    kanji.textContent = chapter.kanji;
-
-    const meta = document.createElement('div');
-    meta.className = 'chapter-end-mark-meta';
-    meta.textContent = `${manifest.arc.number} · ${chapter.number}`;
-
-    wrap.append(label, kanji, meta);
-    return wrap;
-  }
-
-  function renderErrorCard(message, retryFn) {
-    const card = document.createElement('div');
-    card.className = 'status-card';
-
-    const p = document.createElement('p');
-    p.className = 'status-message';
-    p.textContent = message;
-    card.appendChild(p);
-
-    const actions = document.createElement('div');
-    actions.className = 'nav-primary-row';
-    actions.style.marginTop = '8px';
-
-    if (retryFn) {
-      const retry = document.createElement('button');
-      retry.type = 'button';
-      retry.className = 'nav-btn';
-      retry.textContent = 'Повторить';
-      retry.addEventListener('click', retryFn);
-      actions.appendChild(retry);
-    }
-
-    const back = document.createElement('a');
-    back.className = 'nav-btn nav-btn-toc';
-    back.href = buildChapterHref(null);
-    back.textContent = 'К оглавлению';
-    back.addEventListener('click', (e) => handleSpaLinkClick(e, null));
-    actions.appendChild(back);
-
-    card.appendChild(actions);
-    mainEl.replaceChildren(card);
-  }
-
-  async function renderChapterView(chapterId) {
+  /* ==========================================================================
+     BUNKO CHAPTER READER
+     ========================================================================== */
+  async function renderChapterView(chapterId, { bookmarkBlock = null } = {}) {
     const token = ++renderToken;
-    const chapter = chaptersById.get(chapterId);
-
-    if (!chapter) {
-      document.body.classList.remove('mode-reader');
-      document.body.classList.add('mode-toc');
-      heroSection.replaceChildren();
-      navEl.hidden = true;
-      renderErrorCard(`Глава «${chapterId}» не найдена в каталоге.`, null);
+    const ch = chaptersById.get(chapterId);
+    if (!ch) {
+      renderTocView();
       return;
     }
 
     currentChapterId = chapterId;
+    selectedPhaseId = ch.phaseId;
     document.body.classList.remove('mode-toc');
     document.body.classList.add('mode-reader');
+    if (drawerOpenBtn) drawerOpenBtn.hidden = false;
 
-    document.title = chapter.title;
-    headerTitleEl.textContent = chapter.headerTitle;
-    headerPovEl.textContent = chapter.volume;
-    heroSection.replaceChildren(createHeroChapter(chapter, manifest.arc));
+    document.title = `${ch.number}: ${ch.cardTitle} — Re:Zero · Арка 10`;
+    if (headerTitleEl) headerTitleEl.textContent = `${ch.number} · ${ch.headerTitle}`;
+    if (spineEl) spineEl.textContent = `${ch.kanji}・${manifest.arc.kanjiCompact}`;
 
-    const loading = document.createElement('div');
-    loading.className = 'status-card';
-    const loadingMsg = document.createElement('p');
-    loadingMsg.className = 'status-message';
-    loadingMsg.textContent = `Загрузка: ${chapter.number}…`;
-    loading.appendChild(loadingMsg);
-    mainEl.replaceChildren(loading);
-    navEl.hidden = true;
-
+    mainEl.innerHTML = `<div class="reader-paper loading-sheet"><p class="loading-note">Загрузка: ${ch.number}…</p></div>`;
     window.scrollTo({ top: 0, behavior: 'instant' });
 
     try {
       const mdText = await loadChapterMarkdown(chapterId);
       if (token !== renderToken) return;
 
+      recordVisit(chapterId);
+      const mins = estimateMinutes(mdText);
       const contentFrag = renderChapterMarkdown(mdText, chapterId);
 
-      const endMark = createChapterEndMark(chapter);
-      const firstNote = contentFrag.querySelector('.jp-minute');
+      const idx = manifest.chapters.findIndex((c) => c.id === chapterId);
+      const prev = idx > 0 ? manifest.chapters[idx - 1] : null;
+      const next = idx + 1 < manifest.chapters.length ? manifest.chapters[idx + 1] : null;
+
+      const article = document.createElement('article');
+      article.className = 'reader-paper view-enter';
+
+      const head = document.createElement('header');
+      head.className = 'reader-head';
+      head.innerHTML = `
+        <div class="reader-meta-line">
+          <span>${ch.volume}</span>
+          <span>·</span>
+          <span>${ch.number}</span>
+          <span>·</span>
+          <span>~${mins} ${plural(mins, 'минута', 'минуты', 'минут')} чтения</span>
+        </div>
+        <h1 class="reader-h1">${ch.headerTitle}</h1>
+        <div class="reader-kanji">${ch.kanji}</div>
+      `;
+
+      const prose = document.createElement('div');
+      prose.className = 'bunko-prose';
+      prose.id = 'bunko-prose';
+      prose.appendChild(contentFrag);
+
+      // Attach zoom lightbox to chapter illustrations
+      prose.querySelectorAll('.chapter-illustration img').forEach((img) => {
+        img.addEventListener('click', () => {
+          if (!lightboxDialog || !lightboxImg) return;
+          lightboxImg.src = img.src;
+          lightboxImg.alt = 'Иллюстрация';
+          lightboxDialog.showModal();
+        });
+      });
+
+      // Russian-clear chapter ending block
+      const endBlock = document.createElement('div');
+      endBlock.className = 'chapter-end-block reveal';
+      endBlock.innerHTML = `
+        <div class="chapter-end-block__rule">${ch.endLabel || 'Конец главы'}</div>
+        <div class="chapter-end-block__kanji">${ch.kanji}</div>
+        <div class="chapter-end-block__meta">${manifest.arc.number} · ${ch.volume} · ${ch.number}</div>
+      `;
+
+      // Place chapter end block before translator notes if present
+      const firstNote = prose.querySelector('.jp-minute');
       if (firstNote) {
-        contentFrag.insertBefore(endMark, firstNote);
+        prose.insertBefore(endBlock, firstNote);
       } else {
-        contentFrag.appendChild(endMark);
+        prose.appendChild(endBlock);
       }
 
-      mainEl.replaceChildren(contentFrag);
-      recordChapterVisit(chapterId);
+      // Prev / Next chapter pager
+      const pager = document.createElement('nav');
+      pager.className = 'reader-pager';
+      pager.setAttribute('aria-label', 'Навигация по главам');
 
-      const illustrationIndex = getRouteIllustrationIndex();
-      if (illustrationIndex) {
-        const target = document.getElementById(`illustration-${chapterId}-${illustrationIndex}`);
+      if (prev) {
+        const pLink = document.createElement('a');
+        pLink.className = 'pager-link';
+        pLink.href = buildChapterHref(prev.id);
+        pLink.innerHTML = `<span class="pager-link__dir">← Предыдущая</span><span class="pager-link__title">${prev.number}: ${prev.cardTitle}</span>`;
+        pLink.addEventListener('click', (e) => handleLinkClick(e, prev.id));
+        pager.appendChild(pLink);
+      } else {
+        pager.appendChild(document.createElement('div'));
+      }
+
+      if (next) {
+        const nLink = document.createElement('a');
+        nLink.className = 'pager-link pager-link--next';
+        nLink.href = buildChapterHref(next.id);
+        nLink.innerHTML = `<span class="pager-link__dir">Следующая →</span><span class="pager-link__title">${next.number}: ${next.cardTitle}</span>`;
+        nLink.addEventListener('click', (e) => handleLinkClick(e, next.id));
+        pager.appendChild(nLink);
+      } else {
+        pager.appendChild(document.createElement('div'));
+      }
+
+      const utilRow = document.createElement('div');
+      utilRow.className = 'reader-utility-row';
+
+      const tocBtn = document.createElement('a');
+      tocBtn.className = 'btn';
+      tocBtn.href = buildChapterHref(null);
+      tocBtn.textContent = 'К полке томов';
+      tocBtn.addEventListener('click', (e) => handleLinkClick(e, null));
+
+      const galBtn = document.createElement('button');
+      galBtn.type = 'button';
+      galBtn.className = 'btn';
+      galBtn.textContent = 'Галерея иллюстраций';
+      galBtn.addEventListener('click', openGallery);
+
+      utilRow.append(tocBtn, galBtn);
+
+      article.append(head, prose, pager, utilRow);
+      mainEl.replaceChildren(article);
+
+      indexBookmarkBlocks();
+      observeReveals(article);
+      prefetchNext(chapterId);
+
+      // Jump to illustration if requested from Gallery
+      const illIndex = getRouteIllustrationIndex();
+      if (illIndex) {
+        const target = document.getElementById(`illustration-${chapterId}-${illIndex}`);
         if (target) {
           requestAnimationFrame(() => {
-            if (!target.isConnected) return;
-            const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            target.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth', block: 'center' });
+            target.scrollIntoView({ behavior: document.body.classList.contains('no-anim') ? 'instant' : 'smooth', block: 'center' });
             target.focus({ preventScroll: true });
             target.classList.add('illustration-target');
-            window.setTimeout(() => target.classList.remove('illustration-target'), 1800);
+            setTimeout(() => target.classList.remove('illustration-target'), 1800);
           });
         }
       }
 
-      const chapterIndex = manifest.chapters.findIndex((c) => c.id === chapterId);
-      buildChapterNav(chapterIndex);
-
-      observeReveals(mainEl);
-      observeChapterSpecials(mainEl);
-      prefetchNextChapter(chapterId);
+      // Jump to bookmarked paragraph if requested
+      const jumpBlock = bookmarkBlock != null
+        ? bookmarkBlock
+        : (pendingBookmarkJump && pendingBookmarkJump.chapterId === chapterId ? pendingBookmarkJump.blockIndex : null);
+      pendingBookmarkJump = null;
+      if (jumpBlock != null) {
+        requestAnimationFrame(() => scrollToBookmarkBlock(jumpBlock));
+      }
     } catch (err) {
-      if (token !== renderToken) return;
-      renderErrorCard(
-        `Не удалось загрузить текст главы (${err.message}).`,
-        () => renderChapterView(chapterId)
-      );
+      mainEl.innerHTML = `<div class="reader-paper loading-sheet"><p class="loading-note">Ошибка загрузки: ${err.message}</p></div>`;
     }
   }
 
-  function renderRoute(chapterId) {
-    if (!manifest) return;
-    if (chapterId) {
-      renderChapterView(chapterId);
-    } else {
-      renderTocView();
+  /* ==========================================================================
+     ILLUSTRATION GALLERY (Requirement 5 & 6 — NO code alt captions!)
+     ========================================================================== */
+  function buildGalleryDialog() {
+    const dialog = document.getElementById('gallery-dialog');
+    if (!dialog || dialog.dataset.ready) return dialog;
+    dialog.dataset.ready = '1';
+
+    dialog.innerHTML = `
+      <div class="gallery-header">
+        <div class="gallery-header__left">
+          <button type="button" class="btn" id="gal-back-btn" hidden>← Назад</button>
+          <h2 class="gallery-title" id="gallery-title">Галерея иллюстраций</h2>
+        </div>
+        <button type="button" class="icon-close-btn" id="gal-close-btn" aria-label="Закрыть галерею">×</button>
+      </div>
+      <div class="gallery-controls" id="gal-controls">
+        <div class="shelf-actions" id="gal-phase-pills"></div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span class="gallery-status" id="gal-status">Загрузка…</span>
+          <input type="search" class="bunko-input" id="gal-search" placeholder="Поиск по главе или тому…" style="width:210px;">
+        </div>
+      </div>
+      <div class="gallery-grid" id="gal-grid"></div>
+      <div class="gallery-viewer" id="gal-viewer" hidden>
+        <button type="button" class="gallery-arrow" id="gal-prev" aria-label="Предыдущая иллюстрация">‹</button>
+        <div class="gallery-stage">
+          <img id="gal-full-img" alt="Иллюстрация">
+          <div class="gallery-stage__bar">
+            <span class="gallery-stage__meta" id="gal-meta"></span>
+            <button type="button" class="btn btn--primary" id="gal-jump-btn">↗ Перейти к месту в главе</button>
+          </div>
+        </div>
+        <button type="button" class="gallery-arrow" id="gal-next" aria-label="Следующая иллюстрация">›</button>
+      </div>
+    `;
+
+    dialog.querySelector('#gal-close-btn').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+
+    const backBtn = dialog.querySelector('#gal-back-btn');
+    const controlsEl = dialog.querySelector('#gal-controls');
+    const gridEl = dialog.querySelector('#gal-grid');
+    const viewerEl = dialog.querySelector('#gal-viewer');
+    const fullImg = dialog.querySelector('#gal-full-img');
+    const metaEl = dialog.querySelector('#gal-meta');
+    const jumpBtn = dialog.querySelector('#gal-jump-btn');
+
+    function showGrid() {
+      viewerEl.hidden = true;
+      gridEl.hidden = false;
+      controlsEl.hidden = false;
+      backBtn.hidden = true;
     }
-  }
 
-  function initKeyboardShortcuts() {
-    document.addEventListener('keydown', (event) => {
-      if (!currentChapterId || !manifest || galleryDialog?.open) return;
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      const tag = event.target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    function showImage(index) {
+      if (!galleryItems.length) return;
+      galleryActiveIndex = (index + galleryItems.length) % galleryItems.length;
+      const item = galleryItems[galleryActiveIndex];
+      fullImg.src = item.url;
+      fullImg.alt = `${item.chapterNumber} · ${item.chapterTitle}`;
+      fullImg.classList.remove('img-anim');
+      void fullImg.offsetWidth;
+      fullImg.classList.add('img-anim');
 
-      const idx = manifest.chapters.findIndex((c) => c.id === currentChapterId);
-      if (idx === -1) return;
+      // Show ONLY chapter/volume info — never code alt descriptions!
+      metaEl.textContent = `${galleryActiveIndex + 1} из ${galleryItems.length} · ${item.volume}, ${item.chapterNumber} — ${item.chapterTitle}`;
+      gridEl.hidden = true;
+      controlsEl.hidden = true;
+      viewerEl.hidden = false;
+      backBtn.hidden = false;
+    }
 
-      if (event.key === 'ArrowLeft' && idx > 0) {
-        navigateTo(manifest.chapters[idx - 1].id);
-      } else if (event.key === 'ArrowRight' && idx + 1 < manifest.chapters.length) {
-        navigateTo(manifest.chapters[idx + 1].id);
+    backBtn.addEventListener('click', showGrid);
+    dialog.querySelector('#gal-prev').addEventListener('click', () => showImage(galleryActiveIndex - 1));
+    dialog.querySelector('#gal-next').addEventListener('click', () => showImage(galleryActiveIndex + 1));
+
+    jumpBtn.addEventListener('click', () => {
+      const item = galleryItems[galleryActiveIndex];
+      if (!item) return;
+      dialog.close();
+      navigateTo(item.chapterId, { illustrationIndex: item.index });
+    });
+
+    // Touch swipe inside gallery viewer
+    let swipeStart = null;
+    viewerEl.addEventListener('pointerdown', (e) => {
+      swipeStart = e.pointerType === 'touch' && !e.target.closest('button') ? { x: e.clientX, y: e.clientY } : null;
+    });
+    viewerEl.addEventListener('pointerup', (e) => {
+      if (!swipeStart) return;
+      const dx = e.clientX - swipeStart.x;
+      const dy = e.clientY - swipeStart.y;
+      swipeStart = null;
+      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        showImage(galleryActiveIndex + (dx < 0 ? 1 : -1));
       }
     });
+
+    dialog.addEventListener('keydown', (e) => {
+      if (viewerEl.hidden) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); showImage(galleryActiveIndex - 1); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); showImage(galleryActiveIndex + 1); }
+      else if (e.key === 'Backspace') { e.preventDefault(); showGrid(); }
+      else if (e.key === 'Home') { e.preventDefault(); showImage(0); }
+      else if (e.key === 'End') { e.preventDefault(); showImage(galleryItems.length - 1); }
+    });
+
+    dialog.querySelector('#gal-search').addEventListener('input', (e) => {
+      gallerySearchQuery = e.target.value;
+      renderGalleryGrid();
+    });
+
+    dialog._showGrid = showGrid;
+    dialog._showImage = showImage;
+    return dialog;
+  }
+
+  function renderGalleryPills() {
+    const pillsWrap = document.getElementById('gal-phase-pills');
+    if (!pillsWrap || !manifest) return;
+    pillsWrap.innerHTML = '';
+
+    const options = [{ id: 'all', label: 'Все тома' }, ...manifest.phases.map((p) => ({ id: p.id, label: p.volume }))];
+    for (const opt of options) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip-btn' + (galleryPhaseFilter === opt.id ? ' active' : '');
+      btn.textContent = opt.label;
+      btn.addEventListener('click', () => {
+        galleryPhaseFilter = opt.id;
+        renderGalleryPills();
+        renderGalleryGrid();
+      });
+      pillsWrap.appendChild(btn);
+    }
+  }
+
+  function renderGalleryGrid() {
+    const gridEl = document.getElementById('gal-grid');
+    const statusEl = document.getElementById('gal-status');
+    const dialog = document.getElementById('gallery-dialog');
+    if (!gridEl) return;
+
+    const q = gallerySearchQuery.trim().toLocaleLowerCase('ru');
+    const filtered = galleryItems
+      .map((item, globalIdx) => ({ item, globalIdx }))
+      .filter(({ item }) => {
+        if (galleryPhaseFilter !== 'all' && item.phaseId !== galleryPhaseFilter) return false;
+        if (!q) return true;
+        return `${item.volume} ${item.chapterNumber} ${item.chapterTitle}`.toLocaleLowerCase('ru').includes(q);
+      });
+
+    if (statusEl && galleryLoaded) {
+      statusEl.textContent = filtered.length === galleryItems.length
+        ? `Иллюстраций: ${galleryItems.length}`
+        : `Показано ${filtered.length} из ${galleryItems.length}`;
+    }
+
+    const frag = document.createDocumentFragment();
+    if (!filtered.length && galleryLoaded) {
+      const empty = document.createElement('p');
+      empty.className = 'empty-state';
+      empty.textContent = 'Иллюстрации по этому фильтру не найдены.';
+      frag.appendChild(empty);
+    } else {
+      for (const { item, globalIdx } of filtered) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'gallery-thumb';
+        card.setAttribute('aria-label', `Иллюстрация из ${item.chapterNumber}: ${item.chapterTitle}`);
+
+        const frame = document.createElement('div');
+        frame.className = 'gallery-thumb__frame';
+        const img = document.createElement('img');
+        img.src = item.url;
+        img.alt = '';
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        img.referrerPolicy = 'no-referrer';
+        img.addEventListener('error', () => {
+          frame.textContent = 'Недоступно';
+          frame.style.fontSize = '12px';
+          frame.style.color = 'var(--ink-muted)';
+        });
+        frame.appendChild(img);
+
+        // Strictly chapter title & volume only — NO code alt description!
+        const chName = document.createElement('span');
+        chName.className = 'gallery-thumb__chapter';
+        chName.textContent = `${item.chapterNumber} · ${item.chapterTitle}`;
+
+        const vol = document.createElement('span');
+        vol.className = 'gallery-thumb__vol';
+        vol.textContent = `${item.volume} · Иллюстрация ${item.index}`;
+
+        card.append(frame, chName, vol);
+        card.addEventListener('click', () => dialog._showImage(globalIdx));
+        frag.appendChild(card);
+      }
+    }
+
+    gridEl.replaceChildren(frag);
+  }
+
+  async function loadGalleryItems() {
+    if (galleryLoaded) return;
+    if (galleryLoadPromise) return galleryLoadPromise;
+
+    const statusEl = document.getElementById('gal-status');
+    const chapters = manifest.chapters;
+    const pending = chapters.filter((c) => !galleryChapterResults.has(c.id));
+    let cursor = 0;
+    let done = galleryChapterResults.size;
+
+    const run = async () => {
+      if (statusEl) statusEl.textContent = `Сканируем главы: ${done} из ${chapters.length}…`;
+      async function worker() {
+        while (cursor < pending.length) {
+          const ch = pending[cursor++];
+          try {
+            const md = await loadChapterMarkdown(ch.id);
+            galleryChapterResults.set(ch.id, extractChapterIllustrations(md));
+          } catch {}
+          done += 1;
+          if (statusEl && (done % 4 === 0 || done === chapters.length)) {
+            statusEl.textContent = `Сканируем главы: ${done} из ${chapters.length}…`;
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(4, pending.length) }, () => worker()));
+      galleryLoaded = galleryChapterResults.size === chapters.length;
+      galleryItems = chapters.flatMap((ch) => {
+        const list = galleryChapterResults.get(ch.id) || [];
+        return list.map((ill) => ({
+          ...ill,
+          chapterId: ch.id,
+          phaseId: ch.phaseId,
+          volume: ch.volume,
+          chapterNumber: ch.number,
+          chapterTitle: ch.cardTitle || ch.headerTitle || ch.number,
+        }));
+      });
+      renderGalleryGrid();
+    };
+
+    galleryLoadPromise = run().finally(() => { galleryLoadPromise = null; });
+    return galleryLoadPromise;
+  }
+
+  async function openGallery() {
+    const dialog = buildGalleryDialog();
+    renderGalleryPills();
+    dialog._showGrid();
+    dialog.showModal();
+    await loadGalleryItems();
+    renderGalleryGrid();
+  }
+
+  /* ==========================================================================
+     BOOTSTRAP & KEYBOARD
+     ========================================================================== */
+  function renderRoute(chapterId, opts = {}) {
+    if (!manifest) return;
+    if (chapterId) renderChapterView(chapterId, opts);
+    else renderTocView();
   }
 
   function bootstrap() {
-    createGalleryDialog();
-    initEffects();
-    initSettings({ onAnimChange: setAnimationsEnabled });
-    initKeyboardShortcuts();
-
-    if (headerHomeLink) {
-      headerHomeLink.href = buildChapterHref(null);
-      headerHomeLink.addEventListener('click', (e) => handleSpaLinkClick(e, null));
+    if (!global.REZERO_MANIFEST || !Array.isArray(global.REZERO_MANIFEST.chapters)) {
+      mainEl.innerHTML = '<div class="bunko-sheet loading-sheet"><p class="loading-note">Не удалось загрузить каталог глав (data/manifest.js).</p></div>';
+      return;
     }
 
-    window.addEventListener('popstate', () => renderRoute(getRouteChapterId()));
+    manifest = {
+      ...global.REZERO_MANIFEST,
+      chapters: [...global.REZERO_MANIFEST.chapters].sort((a, b) => a.order - b.order),
+    };
+    chaptersById.clear();
+    for (const ch of manifest.chapters) chaptersById.set(ch.id, ch);
 
+    initEffects();
+    initSettings({ onAnimChange: setAnimationsEnabled });
+    initBookmarks({
+      getCurrentChapter: () => (currentChapterId ? chaptersById.get(currentChapterId) : null),
+      onJump: (chId, blockIdx) => {
+        if (chId === currentChapterId) scrollToBookmarkBlock(blockIdx);
+        else navigateTo(chId, { bookmarkBlock: blockIdx });
+      },
+    });
+
+    homeLinkEl?.addEventListener('click', (e) => handleLinkClick(e, null));
+    document.getElementById('open-gallery-btn')?.addEventListener('click', openGallery);
+
+    drawerOpenBtn?.addEventListener('click', () => toggleDrawer(true));
+    drawerCloseBtn?.addEventListener('click', () => toggleDrawer(false));
+    drawerBackdrop?.addEventListener('click', () => toggleDrawer(false));
+    drawerSearchEl?.addEventListener('input', renderDrawerList);
+
+    document.getElementById('lightbox-close')?.addEventListener('click', () => lightboxDialog?.close());
+    lightboxDialog?.addEventListener('click', (e) => {
+      if (e.target === lightboxDialog) lightboxDialog.close();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && drawerEl?.classList.contains('open')) {
+        toggleDrawer(false);
+        return;
+      }
+      const anyModalOpen = document.querySelector('dialog[open]');
+      if (anyModalOpen || !currentChapterId) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+
+      const idx = manifest.chapters.findIndex((c) => c.id === currentChapterId);
+      if (idx === -1) return;
+      if (e.key === 'ArrowLeft' && idx > 0) navigateTo(manifest.chapters[idx - 1].id);
+      else if (e.key === 'ArrowRight' && idx + 1 < manifest.chapters.length) navigateTo(manifest.chapters[idx + 1].id);
+    });
+
+    window.addEventListener('popstate', () => renderRoute(getRouteChapterId()));
     window.addEventListener('hashchange', () => {
       if (window.location.hash === '#main-content') return;
       renderRoute(getRouteChapterId());
     });
 
-    if (!global.REZERO_MANIFEST || !Array.isArray(global.REZERO_MANIFEST.chapters)) {
-      renderErrorCard('Не удалось загрузить каталог глав (data/manifest.js).', () => window.location.reload());
-      return;
-    }
-
-    manifest = global.REZERO_MANIFEST;
-    manifest.chapters.sort((a, b) => a.order - b.order);
-    chaptersById.clear();
-    for (const ch of manifest.chapters) {
-      chaptersById.set(ch.id, ch);
-    }
     renderRoute(getRouteChapterId());
   }
 

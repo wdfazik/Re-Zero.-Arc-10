@@ -1,206 +1,287 @@
-(function () {
+/**
+ * Paragraph bookmarks & text selection copy/bookmark toolbar for Bunko Edition.
+ */
+(function (global) {
   'use strict';
-  const KEY = 'rezero-bookmarks-v1';
-  const main = document.getElementById('main-content');
-  if (!main) return;
-  let items = read();
-  let toolbar = null;
-  let panel = null;
-  let toastTimer = null;
 
-  function read() {
+  const KEY = 'rezero-bookmarks-v1';
+  let items = [];
+  let toolbar = null;
+  let onJumpHandler = null;
+  let getCurrentChapterFn = null;
+
+  function load() {
     try {
-      const data = JSON.parse(localStorage.getItem(KEY) || '[]');
-      return Array.isArray(data) ? data.filter(x => x && typeof x.id === 'string' && typeof x.chapterId === 'string' && Number.isInteger(x.blockIndex) && typeof x.quote === 'string') : [];
-    } catch { return []; }
+      const raw = JSON.parse(localStorage.getItem(KEY) || '[]');
+      return Array.isArray(raw)
+        ? raw.filter((x) => x && typeof x.id === 'string' && typeof x.chapterId === 'string' && Number.isInteger(x.blockIndex) && typeof x.quote === 'string')
+        : [];
+    } catch {
+      return [];
+    }
   }
+
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(items)); return true; }
-    catch { toast('Не удалось сохранить: хранилище недоступно.'); return false; }
+    try {
+      localStorage.setItem(KEY, JSON.stringify(items));
+      return true;
+    } catch {
+      global.BunkoReader.showToast?.('Хранилище недоступно');
+      return false;
+    }
   }
-  function chapterId() {
-    const params = new URLSearchParams(location.search);
-    if (params.get('chapter')) return params.get('chapter').trim().toLowerCase();
-    const hash = location.hash.slice(1);
-    if (hash.startsWith('chapter=')) return decodeURIComponent(hash.slice(8)).toLowerCase();
-    return /^10-[a-z0-9-]+$/i.test(hash) ? hash.toLowerCase() : null;
+
+  function updateBadge() {
+    const badge = document.getElementById('bm-count-badge');
+    if (!badge) return;
+    badge.hidden = items.length === 0;
+    badge.textContent = String(items.length);
   }
-  function title() { return document.getElementById('header-title')?.textContent?.trim() || 'Глава'; }
-  function blocks() { return Array.from(main.querySelectorAll('p, .dialogue-block')); }
-  function indexBlocks() { blocks().forEach((el, i) => { el.dataset.readerBlock = String(i); }); }
-  function toast(message) {
-    let el = document.getElementById('bookmark-toast');
-    if (!el) { el = document.createElement('div'); el.id = 'bookmark-toast'; el.setAttribute('role', 'status'); document.body.append(el); }
-    el.textContent = message;
-    el.classList.add('visible');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('visible'), 2300);
+
+  function getProseBlocks() {
+    const prose = document.getElementById('bunko-prose');
+    if (!prose) return [];
+    return Array.from(prose.querySelectorAll('p, .dialogue-block'));
   }
+
+  function indexBlocks() {
+    getProseBlocks().forEach((el, i) => {
+      el.dataset.readerBlock = String(i);
+    });
+  }
+
+  function addBookmark(quote, blockIndex) {
+    const ch = getCurrentChapterFn?.();
+    if (!ch || blockIndex < 0) return;
+    const clean = quote.trim().slice(0, 420);
+    if (!clean) return;
+    if (items.some((x) => x.chapterId === ch.id && x.blockIndex === blockIndex && x.quote === clean)) {
+      global.BunkoReader.showToast?.('Такая закладка уже есть');
+      return;
+    }
+    items.unshift({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      chapterId: ch.id,
+      chapterTitle: `${ch.number} · ${ch.cardTitle}`,
+      blockIndex,
+      quote: clean,
+      createdAt: new Date().toISOString(),
+    });
+    if (save()) {
+      updateBadge();
+      renderDialog();
+      global.BunkoReader.showToast?.('Закладка добавлена');
+    }
+  }
+
+  function removeBookmark(id) {
+    items = items.filter((x) => x.id !== id);
+    save();
+    updateBadge();
+    renderDialog();
+  }
+
+  function copyText(text) {
+    if (!text) return;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => global.BunkoReader.showToast?.('Текст скопирован'),
+        () => fallbackCopy(text)
+      );
+    } else {
+      fallbackCopy(text);
+    }
+  }
+
   function fallbackCopy(text) {
-    const area = document.createElement('textarea');
-    area.value = text; area.setAttribute('readonly', '');
-    area.style.position = 'fixed'; area.style.opacity = '0';
-    document.body.append(area); area.select();
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;opacity:0;';
+    document.body.appendChild(ta);
+    ta.select();
     let ok = false;
     try { ok = document.execCommand('copy'); } catch {}
-    area.remove();
-    toast(ok ? 'Текст скопирован.' : 'Не удалось скопировать текст.');
+    ta.remove();
+    global.BunkoReader.showToast?.(ok ? 'Текст скопирован' : 'Не удалось скопировать');
   }
-  function copy(text) {
-    if (!text) return;
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => toast('Текст скопирован.'), () => fallbackCopy(text));
-    else fallbackCopy(text);
-  }
-  function addBookmark(quote, index) {
-    const id = chapterId();
-    if (!id || index < 0) return;
-    if (items.some(x => x.chapterId === id && x.blockIndex === index && x.quote === quote)) { toast('Такая закладка уже существует.'); return; }
-    items.unshift({ id: String(Date.now()) + '-' + Math.random().toString(36).slice(2, 8), chapterId: id, chapterTitle: title(), blockIndex: index, quote: quote.slice(0, 500), createdAt: new Date().toISOString() });
-    if (save()) { renderPanel(); toast('Закладка добавлена.'); }
-  }
-  function hideToolbar() { if (toolbar) toolbar.classList.remove('visible'); }
+
   function ensureToolbar() {
     if (toolbar) return;
     toolbar = document.createElement('div');
-    toolbar.id = 'selection-toolbar';
+    toolbar.className = 'selection-toolbar';
     toolbar.setAttribute('role', 'toolbar');
     toolbar.setAttribute('aria-label', 'Действия с выделенным текстом');
+
     const copyBtn = document.createElement('button');
-    copyBtn.type = 'button'; copyBtn.textContent = 'Копировать';
-    copyBtn.addEventListener('click', () => { const text = window.getSelection()?.toString().trim(); if (text) copy(text); hideToolbar(); });
-    const saveBtn = document.createElement('button');
-    saveBtn.type = 'button'; saveBtn.textContent = 'В закладки';
-    saveBtn.addEventListener('click', () => {
-      const selection = window.getSelection();
-      const text = selection?.toString().trim();
-      const node = selection?.anchorNode;
-      const el = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
-      const block = el?.closest('[data-reader-block]');
-      if (text && block) addBookmark(text, Number(block.dataset.readerBlock));
+    copyBtn.type = 'button';
+    copyBtn.textContent = 'Копировать';
+    copyBtn.addEventListener('click', () => {
+      const txt = window.getSelection()?.toString().trim();
+      if (txt) copyText(txt);
       hideToolbar();
     });
-    toolbar.append(copyBtn, saveBtn);
-    toolbar.addEventListener('mousedown', e => e.preventDefault());
-    document.body.append(toolbar);
+
+    const bmBtn = document.createElement('button');
+    bmBtn.type = 'button';
+    bmBtn.textContent = 'В закладки';
+    bmBtn.addEventListener('click', () => {
+      const sel = window.getSelection();
+      const txt = sel?.toString().trim();
+      const node = sel?.anchorNode;
+      const el = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+      const block = el?.closest('[data-reader-block]');
+      if (txt && block) addBookmark(txt, Number(block.dataset.readerBlock));
+      hideToolbar();
+    });
+
+    toolbar.append(copyBtn, bmBtn);
+    toolbar.addEventListener('mousedown', (e) => e.preventDefault());
+    document.body.appendChild(toolbar);
   }
+
+  function hideToolbar() {
+    if (toolbar) toolbar.classList.remove('visible');
+  }
+
   function updateToolbar() {
-    const selection = window.getSelection();
-    const text = selection?.toString().trim();
-    if (!text || !selection.rangeCount || !chapterId()) { hideToolbar(); return; }
-    const range = selection.getRangeAt(0);
+    const sel = window.getSelection();
+    const txt = sel?.toString().trim();
+    const prose = document.getElementById('bunko-prose');
+    if (!txt || !sel.rangeCount || !prose || !getCurrentChapterFn?.()) {
+      hideToolbar();
+      return;
+    }
+    const range = sel.getRangeAt(0);
     const node = range.commonAncestorContainer;
     const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
-    if (!el || !main.contains(el) || !el.closest('[data-reader-block]')) { hideToolbar(); return; }
+    if (!el || !prose.contains(el) || !el.closest('[data-reader-block]')) {
+      hideToolbar();
+      return;
+    }
     ensureToolbar();
     const rect = range.getBoundingClientRect();
-    toolbar.style.top = Math.max(8, rect.top - 48) + 'px';
-    toolbar.style.left = Math.min(Math.max(8, rect.left + rect.width / 2 - 112), window.innerWidth - 232) + 'px';
+    toolbar.style.top = `${Math.max(10, rect.top - 48)}px`;
+    toolbar.style.left = `${Math.min(Math.max(10, rect.left + rect.width / 2 - 105), window.innerWidth - 220)}px`;
     toolbar.classList.add('visible');
   }
-  function paragraphAtPoint(x, y) {
-    const candidates = document.elementsFromPoint(x, y);
-    return candidates.map(el => el.closest?.('[data-reader-block]')).find(el => el && main.contains(el)) || null;
-  }
-  function pointHitsText(block, x, y) {
-    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-    let node;
-    while ((node = walker.nextNode())) {
-      if (!node.nodeValue.trim()) continue;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      for (const rect of range.getClientRects()) {
-        if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return true;
+
+  function renderDialog() {
+    const dialog = document.getElementById('bookmarks-dialog');
+    if (!dialog) return;
+
+    dialog.innerHTML = '';
+    const wrap = document.createElement('div');
+    wrap.className = 'bm-wrap';
+
+    const head = document.createElement('div');
+    head.className = 'settings__head';
+    const h2 = document.createElement('h2');
+    h2.id = 'bookmarks-title';
+    h2.textContent = 'Закладки';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'icon-close-btn';
+    close.setAttribute('aria-label', 'Закрыть закладки');
+    close.textContent = '×';
+    close.addEventListener('click', () => dialog.close());
+    head.append(h2, close);
+    wrap.appendChild(head);
+
+    const list = document.createElement('div');
+    list.className = 'bm-list';
+
+    if (!items.length) {
+      const empty = document.createElement('p');
+      empty.style.cssText = 'color:var(--ink-muted);font-size:14px;line-height:1.6;';
+      empty.textContent = 'Закладок пока нет. Выделите любой фрагмент текста в главе или дважды кликните по абзацу, чтобы сохранить место.';
+      list.appendChild(empty);
+    } else {
+      for (const item of items) {
+        const card = document.createElement('div');
+        card.className = 'bm-item';
+
+        const chLabel = document.createElement('div');
+        chLabel.className = 'bm-item__ch';
+        chLabel.textContent = item.chapterTitle || item.chapterId;
+
+        const quote = document.createElement('div');
+        quote.className = 'bm-item__quote';
+        quote.textContent = item.quote.length > 210 ? `${item.quote.slice(0, 207)}…` : item.quote;
+
+        const actions = document.createElement('div');
+        actions.className = 'bm-item__actions';
+
+        const go = document.createElement('button');
+        go.type = 'button';
+        go.className = 'bm-link-btn';
+        go.textContent = 'Перейти к отрывку →';
+        go.addEventListener('click', () => {
+          dialog.close();
+          onJumpHandler?.(item.chapterId, item.blockIndex);
+        });
+
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'bm-del-btn';
+        del.textContent = 'Удалить';
+        del.addEventListener('click', () => removeBookmark(item.id));
+
+        actions.append(go, del);
+        card.append(chLabel, quote, actions);
+        list.appendChild(card);
       }
     }
-    return false;
+
+    wrap.appendChild(list);
+    dialog.appendChild(wrap);
   }
-  function bookmarkWholeParagraph(block) {
-    const quote = block.innerText?.trim();
-    if (!quote) return;
-    addBookmark(quote, Number(block.dataset.readerBlock));
-    block.classList.add('bookmark-tap-feedback');
-    setTimeout(() => block.classList.remove('bookmark-tap-feedback'), 850);
-  }
-  function handleBlankTap(event) {
-    if (event.pointerType && event.pointerType !== 'touch') return;
-    if (window.getSelection()?.toString().trim()) return;
-    const block = paragraphAtPoint(event.clientX, event.clientY);
-    if (!block || pointHitsText(block, event.clientX, event.clientY)) return;
-    bookmarkWholeParagraph(block);
-  }
-  function ensurePanel() {
-    const button = document.createElement('button');
-    button.id = 'bookmarks-toggle'; button.type = 'button'; button.title = 'Закладки';
-    button.setAttribute('aria-label', 'Открыть закладки'); button.setAttribute('aria-expanded', 'false');
-    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.75h12a1 1 0 0 1 1 1V21l-7-4-7 4V4.75a1 1 0 0 1 1-1Z"/></svg>';
-    panel = document.createElement('aside');
-    panel.id = 'bookmarks-panel'; panel.setAttribute('aria-label', 'Сохранённые закладки');
-    panel.innerHTML = '<div class="bookmarks-heading"><span>Закладки</span><button type="button" class="bookmarks-close" aria-label="Закрыть">×</button></div><div class="bookmarks-list"></div>';
-    button.addEventListener('click', () => {
-      const open = panel.classList.toggle('open');
-      button.classList.toggle('active', open); button.setAttribute('aria-expanded', String(open));
-      if (open) renderPanel();
-    });
-    panel.querySelector('.bookmarks-close').addEventListener('click', closePanel);
-    document.body.append(button, panel);
-    renderPanel();
-  }
-  function closePanel() {
-    panel?.classList.remove('open');
-    const button = document.getElementById('bookmarks-toggle');
-    button?.classList.remove('active'); button?.setAttribute('aria-expanded', 'false');
-  }
-  function renderPanel() {
-    if (!panel) return;
-    const list = panel.querySelector('.bookmarks-list');
-    list.replaceChildren();
-    if (!items.length) {
-      const empty = document.createElement('p'); empty.className = 'bookmarks-empty';
-      empty.textContent = 'Здесь пока нет закладок. Выдели фрагмент текста или нажми на свободное место рядом с абзацем.';
-      list.append(empty); return;
-    }
-    items.forEach(item => {
-      const card = document.createElement('article'); card.className = 'bookmark-item';
-      const open = document.createElement('button'); open.type = 'button'; open.className = 'bookmark-open';
-      const heading = document.createElement('span'); heading.className = 'bookmark-chapter'; heading.textContent = item.chapterTitle || item.chapterId;
-      const quote = document.createElement('span'); quote.className = 'bookmark-quote'; quote.textContent = '«' + item.quote + '»';
-      open.append(heading, quote); open.addEventListener('click', () => openBookmark(item));
-      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'bookmark-remove'; remove.textContent = 'Удалить';
-      remove.setAttribute('aria-label', 'Удалить закладку: ' + item.quote.slice(0, 60));
-      remove.addEventListener('click', () => { items = items.filter(x => x.id !== item.id); save(); renderPanel(); });
-      card.append(open, remove); list.append(card);
-    });
-  }
-  function openBookmark(item) {
-    const url = new URL(location.href);
-    url.searchParams.set('chapter', item.chapterId);
-    url.searchParams.set('bookmark', String(item.blockIndex));
-    if (chapterId() === item.chapterId) {
-      history.replaceState(history.state, '', url.pathname + url.search + url.hash);
-      scrollToBookmark(item.blockIndex);
-    } else location.href = url.pathname + url.search + url.hash;
-    closePanel();
-  }
-  function scrollToBookmark(index) {
-    indexBlocks();
-    const target = blocks()[index];
+
+  function scrollToBlock(blockIndex) {
+    const blocks = getProseBlocks();
+    const target = blocks[blockIndex];
     if (!target) return;
-    target.classList.add('bookmark-target');
     target.scrollIntoView({ behavior: document.body.classList.contains('no-anim') ? 'instant' : 'smooth', block: 'center' });
-    setTimeout(() => target.classList.remove('bookmark-target'), 2400);
+    target.classList.add('bookmark-flash');
+    setTimeout(() => target.classList.remove('bookmark-flash'), 1600);
   }
-  function restoreFromHash() {
-    const value = new URLSearchParams(location.search).get('bookmark');
-    if (value !== null && /^\d+$/.test(value)) requestAnimationFrame(() => requestAnimationFrame(() => scrollToBookmark(Number(value))));
+
+  function initBookmarks({ getCurrentChapter, onJump } = {}) {
+    getCurrentChapterFn = getCurrentChapter;
+    onJumpHandler = onJump;
+    items = load();
+    updateBadge();
+
+    const dialog = document.getElementById('bookmarks-dialog');
+    const openBtn = document.getElementById('open-bookmarks-btn');
+
+    openBtn?.addEventListener('click', () => {
+      renderDialog();
+      dialog?.showModal();
+    });
+
+    dialog?.addEventListener('click', (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+
+    document.addEventListener('mouseup', () => setTimeout(updateToolbar, 10));
+    document.addEventListener('selectionchange', () => {
+      if (!window.getSelection()?.toString().trim()) hideToolbar();
+    });
+    window.addEventListener('scroll', hideToolbar, { passive: true });
+
+    document.getElementById('main-content')?.addEventListener('dblclick', (e) => {
+      const prose = document.getElementById('bunko-prose');
+      if (!prose || !getCurrentChapterFn?.()) return;
+      const block = e.target.closest?.('[data-reader-block]');
+      if (!block || !prose.contains(block)) return;
+      const txt = block.innerText?.trim();
+      if (txt) addBookmark(txt, Number(block.dataset.readerBlock));
+    });
   }
-  const observer = new MutationObserver(() => {
-    if (!document.body.classList.contains('mode-reader')) return;
-    indexBlocks(); restoreFromHash();
-  });
-  observer.observe(main, { childList: true, subtree: true });
-  document.addEventListener('selectionchange', updateToolbar);
-  main.addEventListener('pointerup', handleBlankTap, { passive: true });
-  document.addEventListener('scroll', hideToolbar, { passive: true, capture: true });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { hideToolbar(); closePanel(); } });
-  ensurePanel();
-})();
+
+  global.BunkoReader = global.BunkoReader || {};
+  global.BunkoReader.initBookmarks = initBookmarks;
+  global.BunkoReader.indexBookmarkBlocks = indexBlocks;
+  global.BunkoReader.scrollToBookmarkBlock = scrollToBlock;
+})(window);

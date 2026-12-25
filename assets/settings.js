@@ -1,391 +1,302 @@
 /**
- * Unified settings, theme management, lazy Google Font loading,
- * and conditional Popover / Invoker Commands polyfills.
- * Works identically on https:// (GitHub Pages) and direct file:/// opens.
+ * Detailed reading preferences & modal settings dialog for Re:Zero Arc 10 — Bunko Edition.
+ * Inspired by rezero.ayamatsu settings UX, expanded for Bunko themes, accents, and animations.
  */
 (function (global) {
   'use strict';
 
-  const SETTINGS_KEY = 'rezero-settings';
-  const THEME_KEY = 'rezero-theme';
+  const PREFS_KEY = 'rezero-bunko-prefs';
 
-  const OPTIONAL_GOOGLE_FONTS = Object.freeze({
-    Merriweather: 'Merriweather:ital,wght@0,300;0,400;0,700;1,300;1,400',
-    Lora: 'Lora:ital,wght@0,400;0,600;1,400',
+  const DEFAULT_PREFS = Object.freeze({
+    theme: 'washi',
+    accent: 'vermilion',
+    font: 'Noto Serif',
+    justify: false,
+    size: 18,
+    leading: 1.85,
+    paraGap: 1.15,
+    width: 720,
+    indent: true,
+    moments: true,
+    anim: true,
+    kanjiSpine: true,
+  });
+
+  const OPTIONAL_FONTS = Object.freeze({
+    Literata: 'Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;1,7..72,400',
     'PT Serif': 'PT+Serif:ital,wght@0,400;0,700;1,400',
-    'Libre Baskerville': 'Libre+Baskerville:ital,wght@0,400;0,700;1,400',
-    'Source Serif 4': 'Source+Serif+4:ital,wght@0,300;0,400;0,600;1,300;1,400',
-    Nunito: 'Nunito:ital,wght@0,300;0,400;0,600;1,300;1,400',
-    'Comic Neue': 'Comic+Neue:ital,wght@0,400;0,700;1,400',
+    'EB Garamond': 'EB+Garamond:ital,wght@0,400;0,500;0,600;1,400',
+    Lora: 'Lora:ital,wght@0,400;0,600;1,400',
   });
 
   const FONT_STACKS = Object.freeze({
-    'EB Garamond': "'EB Garamond', Georgia, serif",
-    Merriweather: "'Merriweather', Georgia, serif",
-    Lora: "'Lora', Georgia, serif",
+    'Noto Serif': "'Noto Serif', Georgia, serif",
+    Literata: "'Literata', Georgia, serif",
     'PT Serif': "'PT Serif', Georgia, serif",
-    'Libre Baskerville': "'Libre Baskerville', Georgia, serif",
-    'Source Serif 4': "'Source Serif 4', Georgia, serif",
-    Nunito: "'Nunito', system-ui, sans-serif",
-    'Comic Neue': "'Comic Neue', 'Comic Sans MS', cursive",
+    'EB Garamond': "'EB Garamond', Georgia, serif",
+    Lora: "'Lora', Georgia, serif",
+    Inter: "'Inter', system-ui, -apple-system, sans-serif",
   });
 
-  const loadedFonts = new Set(['EB Garamond']);
+  const THEMES = [
+    ['auto', 'Авто'],
+    ['washi', 'Васи'],
+    ['kinari', 'Кинари'],
+    ['sumi', 'Суми'],
+    ['oled', 'OLED'],
+  ];
+
+  const ACCENTS = [
+    ['vermilion', 'Киноварь'],
+    ['ochre', 'Охра'],
+    ['graphite', 'Графит'],
+  ];
+
+  const FONTS = [
+    ['Noto Serif', 'Noto Serif'],
+    ['Literata', 'Literata'],
+    ['PT Serif', 'PT Serif'],
+    ['EB Garamond', 'Garamond'],
+    ['Lora', 'Lora'],
+    ['Inter', 'Без засечек'],
+  ];
+
+  const ALIGNS = [
+    ['left', 'По левому краю'],
+    ['justify', 'По ширине'],
+  ];
+
+  const loadedFonts = new Set(['Noto Serif', 'Inter']);
+  const systemDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
   function readStorage(key) {
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
+    try { return localStorage.getItem(key); } catch { return null; }
   }
 
-  function writeStorage(key, value) {
-    try {
-      localStorage.setItem(key, value);
-    } catch {
-      // Ignore storage errors (private mode / blocked storage)
-    }
+  function writeStorage(key, val) {
+    try { localStorage.setItem(key, val); } catch {}
   }
 
-  function removeStorage(key) {
-    try {
-      localStorage.removeItem(key);
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
-  function loadSettings() {
-    const raw = readStorage(SETTINGS_KEY);
-    if (!raw) return {};
+  function getPrefs() {
+    const raw = readStorage(PREFS_KEY);
+    if (!raw) return { ...DEFAULT_PREFS };
     try {
       const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? parsed : {};
+      return parsed && typeof parsed === 'object' ? { ...DEFAULT_PREFS, ...parsed } : { ...DEFAULT_PREFS };
     } catch {
-      return {};
+      return { ...DEFAULT_PREFS };
     }
   }
 
-  function saveSettings(patch) {
-    const current = loadSettings();
-    writeStorage(SETTINGS_KEY, JSON.stringify({ ...current, ...patch }));
-  }
-
-  function ensureFontLoaded(fontName) {
-    if (loadedFonts.has(fontName)) return;
-    const spec = OPTIONAL_GOOGLE_FONTS[fontName];
+  function ensureFontLoaded(name) {
+    if (loadedFonts.has(name)) return;
+    const spec = OPTIONAL_FONTS[name];
     if (!spec) return;
-    loadedFonts.add(fontName);
+    loadedFonts.add(name);
     const link = document.createElement('link');
     link.rel = 'stylesheet';
     link.href = `https://fonts.googleapis.com/css2?family=${spec}&display=swap`;
     document.head.appendChild(link);
   }
 
-  function getSystemScheme() {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  function resolveTheme(themePref) {
+    if (themePref === 'auto') {
+      return systemDarkQuery.matches ? 'sumi' : 'washi';
+    }
+    return ['washi', 'kinari', 'sumi', 'oled'].includes(themePref) ? themePref : 'washi';
   }
 
-  function applyColorSchemeMeta(override) {
-    const meta = document.querySelector('meta[name="color-scheme"]');
-    if (override === 'light' || override === 'dark') {
-      if (meta) meta.content = override;
-      document.documentElement.dataset.theme = override;
-    } else {
-      if (meta) meta.content = 'light dark';
-      delete document.documentElement.dataset.theme;
-    }
+  function applyPrefs(prefs, onAnimChange) {
+    const root = document.documentElement;
+    const resolvedTheme = resolveTheme(prefs.theme);
+    root.dataset.theme = resolvedTheme;
+    root.dataset.accent = ['vermilion', 'ochre', 'graphite'].includes(prefs.accent) ? prefs.accent : 'vermilion';
+
+    if (prefs.justify) root.dataset.align = 'justify';
+    else delete root.dataset.align;
+
+    if (prefs.indent) root.dataset.indent = 'on';
+    else delete root.dataset.indent;
+
+    if (prefs.kanjiSpine) delete root.dataset.kanjiSpine;
+    else root.dataset.kanjiSpine = 'off';
+
+    ensureFontLoaded(prefs.font);
+    root.style.setProperty('--read-font', FONT_STACKS[prefs.font] || FONT_STACKS['Noto Serif']);
+    root.style.setProperty('--read-size', `${prefs.size}px`);
+    root.style.setProperty('--read-leading', String(prefs.leading));
+    root.style.setProperty('--read-para-gap', `${prefs.paraGap}em`);
+    root.style.setProperty('--read-width', `${prefs.width}px`);
+
+    document.body.classList.toggle('plain-moments', !prefs.moments);
+    onAnimChange?.(prefs.anim);
+
+    const themeColors = { washi: '#F7F3EA', kinari: '#EFE6D3', sumi: '#17181C', oled: '#000000' };
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = themeColors[resolvedTheme] || themeColors.washi;
   }
 
-  // Reliable probe for discrete `display` transition (guards against Firefox bug 1882408)
-  let supportsDisplayTransition;
-  function canTransitionDisplay() {
-    if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
-    if (!window.CSS?.supports?.('transition-behavior', 'allow-discrete') || !document.body) {
-      return false;
-    }
-    const probe = document.createElement('div');
-    probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
-    document.body.appendChild(probe);
-    getComputedStyle(probe).display;
-    probe.style.display = 'none';
-    supportsDisplayTransition = getComputedStyle(probe).display === 'block';
-    probe.remove();
-    return supportsDisplayTransition;
+  function segmentedHTML(name, legend, options, current, wrap = false) {
+    return `
+      <fieldset class="seg">
+        <legend>${legend}</legend>
+        <div class="seg__row${wrap ? ' seg__row--wrap' : ''}">
+          ${options.map(([val, label]) => `
+            <label class="seg__opt">
+              <input type="radio" name="${name}" value="${val}"${val === current ? ' checked' : ''}>
+              <span>${label}</span>
+            </label>
+          `).join('')}
+        </div>
+      </fieldset>
+    `;
   }
 
-  function supportsTopLayerExit() {
-    return Boolean(window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay());
+  function rangeHTML(id, label, min, max, step, value, unit) {
+    const formatted = (id === 'leading' || id === 'paraGap') ? Number(value).toFixed(2) : value;
+    return `
+      <div class="range-ctrl">
+        <label for="pref-${id}">${label}</label>
+        <output id="pref-${id}-out" for="pref-${id}">${formatted}${unit}</output>
+        <input type="range" id="pref-${id}" name="${id}" min="${min}" max="${max}" step="${step}" value="${value}">
+      </div>
+    `;
   }
 
-  async function closePopoverSmoothly(panel) {
-    if (!supportsTopLayerExit() && typeof panel.hidePopover === 'function') {
-      panel.setAttribute('data-closing', '');
-      const animations = typeof panel.getAnimations === 'function' ? panel.getAnimations({ subtree: true }) : [];
-      if (animations.length > 0) {
-        await Promise.race([
-          Promise.allSettled(animations.map((a) => a.finished)),
-          new Promise((resolve) => setTimeout(resolve, 600)),
-        ]);
-      }
-      if (!panel.hasAttribute('data-closing')) return;
-      panel.removeAttribute('data-closing');
-      panel.hidePopover();
-      return;
-    }
-    if (typeof panel.hidePopover === 'function') {
-      panel.hidePopover();
-    }
-  }
-
-  function isPopoverCurrentlyOpen(panel) {
-    try {
-      return panel.matches(':popover-open') || panel.classList.contains(':popover-open');
-    } catch {
-      return panel.classList.contains(':popover-open');
-    }
-  }
-
-  async function initPopoverFallbacks(toggleBtn, panel) {
-    const hasPopover = Object.hasOwn(HTMLElement.prototype, 'popover');
-    const hasCommands = 'commandForElement' in HTMLButtonElement.prototype;
-
-    if (!hasPopover) {
-      try {
-        await import('https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js');
-      } catch {
-        // Offline / file:// fallback handled below
-      }
-    }
-
-    if (!hasCommands) {
-      try {
-        await import('https://esm.run/invokers-polyfill');
-      } catch {
-        // Offline / file:// fallback handled below
-      }
-    }
-
-    // Intercept closing via toggle button when browser lacks native top-layer exit (Firefox / Safari)
-    toggleBtn.addEventListener('click', (event) => {
-      if (typeof panel.togglePopover !== 'function') {
-        if (!('commandForElement' in HTMLButtonElement.prototype)) {
-          const isOpen = panel.classList.toggle(':popover-open');
-          toggleBtn.setAttribute('aria-expanded', String(isOpen));
-          toggleBtn.classList.toggle('active', isOpen);
-        }
-        return;
-      }
-
-      if (!supportsTopLayerExit() && isPopoverCurrentlyOpen(panel)) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        closePopoverSmoothly(panel);
-        return;
-      }
-
-      if (!('commandForElement' in HTMLButtonElement.prototype)) {
-        panel.togglePopover();
-      }
-    });
-
-    if (typeof panel.togglePopover !== 'function') {
-      document.addEventListener('click', (e) => {
-        if (
-          panel.classList.contains(':popover-open') &&
-          !panel.contains(e.target) &&
-          e.target !== toggleBtn &&
-          !toggleBtn.contains(e.target)
-        ) {
-          panel.classList.remove(':popover-open');
-          toggleBtn.setAttribute('aria-expanded', 'false');
-          toggleBtn.classList.remove('active');
-        }
-      });
-      document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && panel.classList.contains(':popover-open')) {
-          panel.classList.remove(':popover-open');
-          toggleBtn.setAttribute('aria-expanded', 'false');
-          toggleBtn.classList.remove('active');
-          toggleBtn.focus();
-        }
-      });
-    }
+  function toggleHTML(name, title, desc, checked) {
+    return `
+      <label class="toggle-row">
+        <span>
+          <strong>${title}</strong>
+          <small>${desc}</small>
+        </span>
+        <input type="checkbox" name="${name}"${checked ? ' checked' : ''}>
+      </label>
+    `;
   }
 
   function initSettings({ onAnimChange } = {}) {
-    const themeBtn = document.getElementById('theme-toggle');
-    const settingsToggle = document.getElementById('settings-toggle');
-    const settingsPanel = document.getElementById('settings-panel');
-    const fontBtns = document.querySelectorAll('#font-btns .settings-btn');
-    const fontSizeSlider = document.getElementById('font-size-slider');
-    const fontSizeVal = document.getElementById('font-size-val');
-    const widthSlider = document.getElementById('width-slider');
-    const widthVal = document.getElementById('width-val');
-    const alignBtns = document.querySelectorAll('#align-btns .settings-btn');
-    const animOn = document.getElementById('anim-on');
-    const animOff = document.getElementById('anim-off');
-    const momentsOn = document.getElementById('moments-on');
-    const momentsOff = document.getElementById('moments-off');
+    const dialog = document.getElementById('settings-dialog');
+    const openBtn = document.getElementById('open-settings-btn');
+    let prefs = getPrefs();
+    applyPrefs(prefs, onAnimChange);
 
-    const initialTheme = readStorage(THEME_KEY);
-    applyColorSchemeMeta(initialTheme === 'light' || initialTheme === 'dark' ? initialTheme : null);
+    if (!dialog) return;
 
-    themeBtn?.addEventListener('click', () => {
-      const stored = readStorage(THEME_KEY);
-      const system = getSystemScheme();
-      const currentRendered = stored === 'light' || stored === 'dark' ? stored : system;
-      const target = currentRendered === 'dark' ? 'light' : 'dark';
+    dialog.innerHTML = `
+      <form method="dialog" class="settings__form">
+        <div class="settings__head">
+          <h2 id="settings-title">Настройки чтения</h2>
+          <button type="submit" class="icon-close-btn" value="close" aria-label="Закрыть настройки">×</button>
+        </div>
 
-      if (target === system) {
-        removeStorage(THEME_KEY);
-        applyColorSchemeMeta(null);
-      } else {
-        writeStorage(THEME_KEY, target);
-        applyColorSchemeMeta(target);
-      }
-    });
+        ${segmentedHTML('theme', 'Оформление бумаги', THEMES, prefs.theme)}
+        ${segmentedHTML('accent', 'Акцентный цвет', ACCENTS, prefs.accent)}
+        ${segmentedHTML('font', 'Шрифт текста', FONTS, prefs.font, true)}
+        ${segmentedHTML('align', 'Выравнивание', ALIGNS, prefs.justify ? 'justify' : 'left')}
 
-    window.addEventListener('storage', (event) => {
-      if (event.key === THEME_KEY) {
-        const val = event.newValue;
-        applyColorSchemeMeta(val === 'light' || val === 'dark' ? val : null);
-      } else if (event.key === SETTINGS_KEY) {
-        applyAllFromStorage();
-      }
-    });
+        <div class="range-grid">
+          ${rangeHTML('size', 'Размер текста', 15, 26, 1, prefs.size, ' px')}
+          ${rangeHTML('leading', 'Межстрочный интервал', 1.35, 2.10, 0.05, prefs.leading, '×')}
+          ${rangeHTML('paraGap', 'Отступ абзацев', 0.45, 2.00, 0.05, prefs.paraGap, '×')}
+          ${rangeHTML('width', 'Ширина колонки', 520, 920, 20, prefs.width, ' px')}
+        </div>
 
-    if (settingsToggle && settingsPanel) {
-      initPopoverFallbacks(settingsToggle, settingsPanel);
-      settingsPanel.addEventListener('beforetoggle', (event) => {
-        if (event.newState === 'open') {
-          settingsPanel.removeAttribute('data-closing');
+        <div class="toggles-stack">
+          ${toggleHTML('indent', 'Красная строка', 'Отступ первой строки каждого абзаца', prefs.indent)}
+          ${toggleHTML('moments', 'Эмоциональные блоки', 'Выделенные карточки ключевых сцен и спецблок Капеллы', prefs.moments)}
+          ${toggleHTML('anim', 'Анимации и эффекты', 'Плавное появление текста, переходы и спецэффекты', prefs.anim)}
+          ${toggleHTML('kanjiSpine', 'Вертикальные кандзи', 'Японская вязь вдоль правого края на широких экранах', prefs.kanjiSpine)}
+        </div>
+
+        <div class="settings__sample" aria-label="Предпросмотр текста">
+          <p>Из всех стульев вокруг кровати лишь один так и остался отодвинутым. За пазухой он всё ещё не выпускал письмо, но тут в дверь постучали.</p>
+          <p class="dialogue">— В таком случае в нашу последнюю ночь я попрошу передать нам лучшего вина.</p>
+        </div>
+
+        <div class="settings__foot">
+          <button type="button" class="btn" id="settings-reset-btn">Сбросить</button>
+          <button type="submit" class="btn btn--primary" value="close">Готово</button>
+        </div>
+      </form>
+    `;
+
+    function syncUI(p) {
+      const units = { size: ' px', leading: '×', paraGap: '×', width: ' px' };
+      for (const k of ['size', 'leading', 'paraGap', 'width']) {
+        const inp = dialog.querySelector(`#pref-${k}`);
+        const out = dialog.querySelector(`#pref-${k}-out`);
+        if (inp) inp.value = String(p[k]);
+        if (out) {
+          const val = (k === 'leading' || k === 'paraGap') ? Number(p[k]).toFixed(2) : p[k];
+          out.textContent = `${val}${units[k]}`;
         }
-      });
-      settingsPanel.addEventListener('toggle', (event) => {
-        const isOpen = event.newState === 'open';
-        settingsToggle.setAttribute('aria-expanded', String(isOpen));
-        settingsToggle.classList.toggle('active', isOpen);
-      });
-    }
-
-    function applyFont(rawFontName) {
-      const normalized = rawFontName === 'Comic Sans MS' ? 'Comic Neue' : rawFontName;
-      const stack = FONT_STACKS[normalized] || FONT_STACKS['EB Garamond'];
-      ensureFontLoaded(normalized);
-      document.documentElement.style.setProperty('--reader-font', stack);
-      fontBtns.forEach((btn) => {
-        const active = btn.dataset.font === normalized;
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', String(active));
-      });
-    }
-
-    fontBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        applyFont(btn.dataset.font);
-        saveSettings({ font: btn.dataset.font });
-      });
-    });
-
-    function applyFontSize(size) {
-      const clamped = Math.min(28, Math.max(14, Number(size) || 19));
-      document.documentElement.style.setProperty('--reader-font-size', `${clamped}px`);
-      if (fontSizeVal) fontSizeVal.textContent = `${clamped}px`;
-      if (fontSizeSlider) fontSizeSlider.value = String(clamped);
-    }
-
-    fontSizeSlider?.addEventListener('input', () => {
-      const val = parseInt(fontSizeSlider.value, 10);
-      applyFontSize(val);
-      saveSettings({ fontSize: val });
-    });
-
-    function applyWidth(width) {
-      const clamped = Math.min(1100, Math.max(480, Number(width) || 760));
-      document.documentElement.style.setProperty('--reader-max-width', `${clamped}px`);
-      if (widthVal) widthVal.textContent = `${clamped}px`;
-      if (widthSlider) widthSlider.value = String(clamped);
-    }
-
-    widthSlider?.addEventListener('input', () => {
-      const val = parseInt(widthSlider.value, 10);
-      applyWidth(val);
-      saveSettings({ width: val });
-    });
-
-    function applyTextAlign(mode) {
-      const justify = mode === 'justify';
-      document.body.classList.toggle('justify-text', justify);
-      alignBtns.forEach((btn) => {
-        const active = btn.dataset.align === (justify ? 'justify' : 'left');
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', String(active));
-      });
-    }
-
-    alignBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        applyTextAlign(btn.dataset.align);
-        saveSettings({ textAlign: btn.dataset.align });
-      });
-    });
-
-    function applyAnim(enabled) {
-      document.body.classList.toggle('no-anim', !enabled);
-      if (!enabled) {
-        document.querySelectorAll('.reveal').forEach((el) => el.classList.add('visible'));
       }
-      animOn?.classList.toggle('active', enabled);
-      animOn?.setAttribute('aria-pressed', String(enabled));
-      animOff?.classList.toggle('active', !enabled);
-      animOff?.setAttribute('aria-pressed', String(!enabled));
-      onAnimChange?.(enabled);
+      for (const k of ['theme', 'accent', 'font']) {
+        dialog.querySelectorAll(`input[name="${k}"]`).forEach((r) => {
+          r.checked = r.value === p[k];
+        });
+      }
+      const alignVal = p.justify ? 'justify' : 'left';
+      dialog.querySelectorAll('input[name="align"]').forEach((r) => {
+        r.checked = r.value === alignVal;
+      });
+      for (const k of ['indent', 'moments', 'anim', 'kanjiSpine']) {
+        const cb = dialog.querySelector(`input[name="${k}"]`);
+        if (cb) cb.checked = Boolean(p[k]);
+      }
     }
 
-    animOn?.addEventListener('click', () => {
-      applyAnim(true);
-      saveSettings({ anim: true });
-    });
-    animOff?.addEventListener('click', () => {
-      applyAnim(false);
-      saveSettings({ anim: false });
-    });
-
-    function applyMomentBlocks(enabled) {
-      document.body.classList.toggle('plain-moments', !enabled);
-      momentsOn?.classList.toggle('active', enabled);
-      momentsOn?.setAttribute('aria-pressed', String(enabled));
-      momentsOff?.classList.toggle('active', !enabled);
-      momentsOff?.setAttribute('aria-pressed', String(!enabled));
+    function updatePrefs(patch) {
+      prefs = { ...prefs, ...patch };
+      writeStorage(PREFS_KEY, JSON.stringify(prefs));
+      applyPrefs(prefs, onAnimChange);
+      syncUI(prefs);
     }
 
-    momentsOn?.addEventListener('click', () => {
-      applyMomentBlocks(true);
-      saveSettings({ momentBlocks: true });
-    });
-    momentsOff?.addEventListener('click', () => {
-      applyMomentBlocks(false);
-      saveSettings({ momentBlocks: false });
+    dialog.addEventListener('input', (e) => {
+      const t = e.target;
+      if (!t.name) return;
+      if (t.name === 'align') {
+        updatePrefs({ justify: t.value === 'justify' });
+      } else if (t.type === 'checkbox') {
+        updatePrefs({ [t.name]: t.checked });
+      } else if (t.type === 'range') {
+        updatePrefs({ [t.name]: Number(t.value) });
+      } else {
+        updatePrefs({ [t.name]: t.value });
+      }
     });
 
-    function applyAllFromStorage() {
-      const s = loadSettings();
-      applyFont(s.font || 'EB Garamond');
-      applyFontSize(s.fontSize ?? 19);
-      applyWidth(s.width ?? 760);
-      applyTextAlign(s.textAlign || s.align || 'left');
-      applyAnim(s.anim !== false);
-      applyMomentBlocks(s.momentBlocks !== false);
-    }
+    dialog.querySelector('#settings-reset-btn')?.addEventListener('click', () => {
+      updatePrefs({ ...DEFAULT_PREFS });
+      global.BunkoReader.showToast?.('Настройки сброшены по умолчанию');
+    });
 
-    applyAllFromStorage();
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+
+    openBtn?.addEventListener('click', () => {
+      syncUI(prefs);
+      dialog.showModal();
+    });
+
+    systemDarkQuery.addEventListener('change', () => {
+      if (prefs.theme === 'auto') applyPrefs(prefs, onAnimChange);
+    });
+
+    window.addEventListener('storage', (e) => {
+      if (e.key === PREFS_KEY) {
+        prefs = getPrefs();
+        applyPrefs(prefs, onAnimChange);
+        syncUI(prefs);
+      }
+    });
   }
 
-  global.ReZeroReader = global.ReZeroReader || {};
-  global.ReZeroReader.readStorage = readStorage;
-  global.ReZeroReader.writeStorage = writeStorage;
-  global.ReZeroReader.removeStorage = removeStorage;
-  global.ReZeroReader.initSettings = initSettings;
+  global.BunkoReader = global.BunkoReader || {};
+  global.BunkoReader.readStorage = readStorage;
+  global.BunkoReader.writeStorage = writeStorage;
+  global.BunkoReader.initSettings = initSettings;
 })(window);

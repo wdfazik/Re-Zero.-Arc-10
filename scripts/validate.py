@@ -19,7 +19,7 @@ ALLOWED_TAGS = {
     "cult", "dragon", "kingdom", "tongues", "six-tongues", "sword",
     "lust", "sloth", "gluttony", "blue-snake", "black-dog", "white-sheep",
 }
-ALLOWED_MOMENTS = {"shock", "anger", "resolve", "heavy", "warmth", "krusch", "battle"}
+ALLOWED_MOMENTS = {"shock", "dread", "anger", "resolve", "heavy", "warmth", "krusch", "battle"}
 ALLOWED_FENCES = {"moment", "dragon-eye", "return", "inner-fire", "note"}
 
 

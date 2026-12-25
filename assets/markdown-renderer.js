@@ -1,26 +1,27 @@
 /**
- * Pure-DOM Markdown renderer for Re:Zero Arc 10 chapters.
- * Builds DOM nodes exclusively via createElement/textContent (zero innerHTML)
- * to eliminate DOM-XSS surface by construction.
- * Works identically on https:// (GitHub Pages) and direct file:/// opens.
+ * Pure-DOM Markdown renderer for Re:Zero Arc 10 — Bunko Edition.
+ * - Zero innerHTML (safe DOM construction)
+ * - Strips all colored lore/name tags into clean literary prose
+ * - Preserves all emotional blocks including Capella's `moment-dread`
+ * - Never exposes illustration alt descriptions from source markup
  */
 (function (global) {
   'use strict';
 
-  const INLINE_TAG_CLASSES = Object.freeze({
-    cult: 'cult-mention',
-    dragon: 'dragon-mention',
-    kingdom: 'kingdom-mention',
-    tongues: 'tongues-mention',
-    'six-tongues': 'org-six-tongues',
-    sword: 'dragon-sword',
-    lust: 'archbishop-lust',
-    sloth: 'archbishop-sloth',
-    gluttony: 'archbishop-gluttony',
-    'blue-snake': 'blue-snake',
-    'black-dog': 'black-dog',
-    'white-sheep': 'white-sheep',
-  });
+  const KNOWN_INLINE_TAGS = new Set([
+    'cult',
+    'dragon',
+    'kingdom',
+    'tongues',
+    'six-tongues',
+    'sword',
+    'lust',
+    'sloth',
+    'gluttony',
+    'blue-snake',
+    'black-dog',
+    'white-sheep',
+  ]);
 
   const MOMENT_VARIANTS = new Set([
     'shock',
@@ -32,8 +33,6 @@
     'krusch',
     'battle',
   ]);
-
-  const SAFE_SPEAKER_CLASS = /^sp-[a-z0-9-]+$/;
 
   function isSafeImageUrl(rawUrl) {
     const trimmed = rawUrl.trim();
@@ -63,18 +62,15 @@
     while (i < text.length) {
       const ch = text[i];
 
+      // Strip lore/name inline tags cleanly into plain prose without color highlights
       if (ch === '{') {
         const colonIdx = text.indexOf(':', i + 1);
         const closeIdx = colonIdx !== -1 ? text.indexOf('}', colonIdx + 1) : -1;
         if (colonIdx !== -1 && closeIdx !== -1) {
           const tagKey = text.slice(i + 1, colonIdx);
-          const cssClass = INLINE_TAG_CLASSES[tagKey];
-          if (cssClass) {
+          if (KNOWN_INLINE_TAGS.has(tagKey)) {
             flush();
-            const span = document.createElement('span');
-            span.className = cssClass;
-            appendInline(span, text.slice(colonIdx + 1, closeIdx));
-            parent.appendChild(span);
+            appendInline(parent, text.slice(colonIdx + 1, closeIdx));
             i = closeIdx + 1;
             continue;
           }
@@ -109,20 +105,11 @@
 
   function createDialogue(line, addReveal) {
     let rest = line.slice('@dialogue'.length).trim();
-    let speakerClass = '';
-    let emotional = false;
 
+    // Strip optional speaker color/style bracket tokens cleanly
     if (rest.startsWith('[')) {
       const endBracket = rest.indexOf(']');
       if (endBracket !== -1) {
-        const tokens = rest.slice(1, endBracket).trim().split(/\s+/);
-        for (const tok of tokens) {
-          if (tok === 'emotional') {
-            emotional = true;
-          } else if (SAFE_SPEAKER_CLASS.test(tok)) {
-            speakerClass = tok;
-          }
-        }
         rest = rest.slice(endBracket + 1).trim();
       }
     }
@@ -144,16 +131,13 @@
 
     if (speakerName) {
       const tag = document.createElement('span');
-      tag.className = speakerClass ? `speaker-tag ${speakerClass}` : 'speaker-tag';
+      tag.className = 'speaker-tag';
       tag.textContent = speakerName;
       block.appendChild(tag);
     }
 
     const textSpan = document.createElement('span');
-    const textClasses = ['dialogue-text'];
-    if (speakerClass) textClasses.push(speakerClass);
-    if (emotional) textClasses.push('emotional');
-    textSpan.className = textClasses.join(' ');
+    textSpan.className = 'dialogue-text';
     appendInline(textSpan, dialogueText);
     block.appendChild(textSpan);
 
@@ -179,7 +163,7 @@
     return div;
   }
 
-  function createIllustration(altText, url, illustrationId) {
+  function createIllustration(url, illustrationId) {
     const figure = document.createElement('figure');
     figure.className = 'chapter-illustration reveal';
     if (illustrationId) {
@@ -190,19 +174,14 @@
     if (isSafeImageUrl(url)) {
       const img = document.createElement('img');
       img.src = url.trim();
-      img.alt = altText;
+      img.alt = 'Иллюстрация';
       img.loading = 'lazy';
       img.decoding = 'async';
       img.referrerPolicy = 'no-referrer';
       img.addEventListener('error', () => {
         figure.classList.add('img-failed');
-        if (!figure.querySelector('figcaption')) {
-          const cap = document.createElement('figcaption');
-          cap.textContent = altText
-            ? `Иллюстрация недоступна: ${altText}`
-            : 'Иллюстрация временно недоступна';
-          figure.appendChild(cap);
-        }
+        img.remove();
+        figure.textContent = 'Иллюстрация временно недоступна';
       });
       figure.appendChild(img);
     }
@@ -230,9 +209,7 @@
         current.push(trimmed);
       }
     }
-    if (current.length) {
-      result.push(current.join(' '));
-    }
+    if (current.length) result.push(current.join(' '));
     return result;
   }
 
@@ -249,7 +226,6 @@
         sigil.className = 'dread-sigil';
         sigil.setAttribute('aria-hidden', 'true');
         sigil.textContent = '×';
-
         box.append(sigil);
       }
 
@@ -325,7 +301,6 @@
     return fallback;
   }
 
-
   function extractChapterIllustrations(markdown) {
     const illustrations = [];
     const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
@@ -341,21 +316,17 @@
         insideFence = true;
         continue;
       }
-      // Chapter illustrations are standalone Markdown lines: ![description](URL).
-      // Keep this deliberately permissive; descriptions and URLs may contain punctuation.
       const match = line.match(/^!\[((?:\\.|[^\]])*)\]\((.+)\)$/);
       if (!match) continue;
 
-      const alt = match[1].replace(/\\([\\\]])/g, '$1').trim();
       const url = match[2].trim().replace(/^<|>$/g, '');
       if (isSafeImageUrl(url)) {
-        illustrations.push({ alt, url, index: illustrations.length + 1 });
+        illustrations.push({ url, index: illustrations.length + 1 });
       }
     }
 
     return illustrations;
   }
-
 
   function renderChapterMarkdown(markdown, chapterId = 'chapter') {
     const fragment = document.createDocumentFragment();
@@ -404,22 +375,14 @@
 
       if (line.startsWith('@pov ')) {
         const rest = line.slice('@pov '.length).trim();
-        let povName = '';
         let subtitle = rest;
         if (rest.startsWith('[')) {
           const end = rest.indexOf(']');
-          if (end !== -1) {
-            povName = rest.slice(1, end).trim();
-            subtitle = rest.slice(end + 1).trim();
-          }
+          if (end !== -1) subtitle = rest.slice(end + 1).trim();
         }
         const povEl = document.createElement('div');
-        povEl.className = 'pov-header';
-        if (povName) povEl.dataset.pov = povName;
-        const subEl = document.createElement('div');
-        subEl.className = 'pov-subtitle';
-        subEl.textContent = subtitle;
-        povEl.appendChild(subEl);
+        povEl.className = 'pov-header reveal';
+        povEl.textContent = subtitle;
         fragment.appendChild(povEl);
         i += 1;
         continue;
@@ -445,11 +408,10 @@
 
       const imgMatch = line.match(/^!\[((?:\\.|[^\]])*)\]\((.+)\)$/);
       if (imgMatch) {
-        const alt = imgMatch[1].replace(/\\([\\\]])/g, '$1');
         const url = imgMatch[2].trim().replace(/^<|>$/g, '');
         if (isSafeImageUrl(url)) {
           illustrationIndex += 1;
-          fragment.appendChild(createIllustration(alt, url, `illustration-${chapterId}-${illustrationIndex}`));
+          fragment.appendChild(createIllustration(url, `illustration-${chapterId}-${illustrationIndex}`));
         }
         i += 1;
         continue;
@@ -478,7 +440,7 @@
     return fragment;
   }
 
-  global.ReZeroReader = global.ReZeroReader || {};
-  global.ReZeroReader.renderChapterMarkdown = renderChapterMarkdown;
-  global.ReZeroReader.extractChapterIllustrations = extractChapterIllustrations;
+  global.BunkoReader = global.BunkoReader || {};
+  global.BunkoReader.renderChapterMarkdown = renderChapterMarkdown;
+  global.BunkoReader.extractChapterIllustrations = extractChapterIllustrations;
 })(window);

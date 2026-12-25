@@ -1,175 +1,146 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="washi" data-accent="vermilion">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="color-scheme" content="light dark">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#F7F3EA">
+<title>Re:Zero — Арка 10 · Страна Короля Льва</title>
+<meta name="description" content="Re:Zero — Жизнь с нуля в альтернативном мире. Арка 10: «Страна Короля Льва». Чтение глав онлайн в издании Бунко.">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Serif:ital,wght@0,400;0,500;0,600;1,400&family=Shippori+Mincho:wght@500;600;700&display=swap" rel="stylesheet">
 <script>
 (function () {
   try {
-    var saved = localStorage.getItem('rezero-theme');
-    if (saved === 'light' || saved === 'dark') {
-      document.querySelector('meta[name="color-scheme"]').content = saved;
-      document.documentElement.dataset.theme = saved;
-    }
+    var raw = localStorage.getItem('rezero-bunko-prefs');
+    if (!raw) return;
+    var p = JSON.parse(raw);
+    if (!p || typeof p !== 'object') return;
+    var root = document.documentElement;
+    var theme = p.theme === 'auto'
+      ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'sumi' : 'washi')
+      : (p.theme || 'washi');
+    root.dataset.theme = theme;
+    if (p.accent) root.dataset.accent = p.accent;
+    if (p.justify) root.dataset.align = 'justify';
+    if (p.indent !== false) root.dataset.indent = 'on';
+    if (p.kanjiSpine === false) root.dataset.kanjiSpine = 'off';
+    if (p.size) root.style.setProperty('--read-size', p.size + 'px');
+    if (p.leading) root.style.setProperty('--read-leading', String(p.leading));
+    if (p.paraGap != null) root.style.setProperty('--read-para-gap', p.paraGap + 'em');
+    if (p.width) root.style.setProperty('--read-width', p.width + 'px');
+    var tc = { washi: '#F7F3EA', kinari: '#EFE6D3', sumi: '#17171A', oled: '#060608' };
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta && tc[theme]) meta.content = tc[theme];
   } catch (e) {}
 })();
 </script>
-<link rel="icon" type="image/png" href="favicon.png">
-<title>Re:Zero — Арка 10 · Страна Короля Льва</title>
-<meta name="description" content="Re:Zero — Жизнь с нуля в альтернативном мире. Арка 10: «Страна Короля Льва». Чтение глав онлайн.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@400;700&family=Cinzel:wght@400;600&family=Cormorant+Infant:ital,wght@0,400;0,600;1,400;1,600&family=Cormorant+SC:wght@400;600;700&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/site.css">
+<link rel="stylesheet" href="assets/bunko.css">
 </head>
 <body>
 
 <a class="skip-link" href="#main-content">Перейти к содержанию</a>
 <div id="progress-bar" aria-hidden="true"></div>
-<canvas id="canvas" aria-hidden="true"></canvas>
+<div class="tategaki-spine" id="tategaki-spine" aria-hidden="true">獅子王の国・第十章</div>
 
-<!-- Theme toggle (bottom-right) -->
-<button id="theme-toggle" type="button" title="Переключить тему">
-  <span class="theme-option theme-option-to-light">
-    <svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="4"/>
-      <line x1="12" y1="2" x2="12" y2="5"/>
-      <line x1="12" y1="19" x2="12" y2="22"/>
-      <line x1="2" y1="12" x2="5" y2="12"/>
-      <line x1="19" y1="12" x2="22" y2="12"/>
-      <line x1="4.22" y1="4.22" x2="6.34" y2="6.34"/>
-      <line x1="17.66" y1="17.66" x2="19.78" y2="19.78"/>
-      <line x1="4.22" y1="19.78" x2="6.34" y2="17.66"/>
-      <line x1="17.66" y1="6.34" x2="19.78" y2="4.22"/>
-    </svg>
-    <span class="sr-only">Переключить на светлую тему</span>
-  </span>
-  <span class="theme-option theme-option-to-dark">
-    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/>
-    </svg>
-    <span class="sr-only">Переключить на тёмную тему</span>
-  </span>
-</button>
+<header class="bunko-header" id="site-header">
+  <div class="bunko-header__inner">
+    <div class="bunko-header__left">
+      <button type="button" class="hdr-btn" id="drawer-open-btn" aria-label="Открыть оглавление" title="Быстрый переход к главам" hidden>
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <line x1="4" y1="7" x2="20" y2="7"/>
+          <line x1="4" y1="12" x2="20" y2="12"/>
+          <line x1="4" y1="17" x2="15" y2="17"/>
+        </svg>
+        <span class="hdr-btn__label">Главы</span>
+      </button>
+      <a href="index.html" class="bunko-brand" id="header-home-link">
+        <span class="bunko-brand__mark" aria-hidden="true"></span>
+        <span class="bunko-brand__text">Re:Zero · Арка 10</span>
+      </a>
+    </div>
 
-<!-- Settings control (bottom-left) -->
-<div id="settings-controls">
-  <button
-    id="settings-toggle"
-    type="button"
-    commandfor="settings-panel"
-    command="toggle-popover"
-    aria-controls="settings-panel"
-    aria-expanded="false"
-    title="Настройки чтения"
-    aria-label="Открыть настройки чтения">
-    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="3"/>
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-    </svg>
-  </button>
-</div>
+    <div class="bunko-header__center" id="header-title">Страна Короля Льва</div>
 
-<!-- Native Popover Settings Panel -->
-<aside id="settings-panel" popover="auto" aria-label="Настройки чтения">
-  <div class="settings-title">Настройки чтения</div>
-
-  <div class="settings-group">
-    <span class="settings-label">Шрифт</span>
-    <div class="settings-btn-row" id="font-btns">
-      <button type="button" class="settings-btn active" data-font="EB Garamond" aria-pressed="true">Garamond</button>
-      <button type="button" class="settings-btn" data-font="Merriweather" aria-pressed="false">Merriweather</button>
-      <button type="button" class="settings-btn" data-font="Lora" aria-pressed="false">Lora</button>
-      <button type="button" class="settings-btn" data-font="PT Serif" aria-pressed="false">PT Serif</button>
-      <button type="button" class="settings-btn" data-font="Libre Baskerville" aria-pressed="false">Baskerville</button>
-      <button type="button" class="settings-btn" data-font="Source Serif 4" aria-pressed="false">Source Serif</button>
-      <button type="button" class="settings-btn" data-font="Nunito" aria-pressed="false">Nunito</button>
-      <button type="button" class="settings-btn" data-font="Comic Neue" aria-pressed="false">Comic Sans</button>
+    <div class="bunko-header__right">
+      <button type="button" class="hdr-btn" id="open-gallery-btn" aria-label="Открыть галерею иллюстраций" title="Галерея иллюстраций">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2"/>
+          <circle cx="8.5" cy="9.5" r="1.5"/>
+          <path d="M21 15l-5-5L5 20"/>
+        </svg>
+        <span class="hdr-btn__label">Галерея</span>
+      </button>
+      <button type="button" class="hdr-btn hdr-btn--bm" id="open-bookmarks-btn" aria-label="Открыть закладки" title="Закладки">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+        </svg>
+        <span class="hdr-btn__badge" id="bm-count-badge" hidden>0</span>
+      </button>
+      <button type="button" class="hdr-btn hdr-btn--settings" id="open-settings-btn" aria-label="Настройки чтения" title="Настройки чтения">
+        <span class="hdr-btn__aa" aria-hidden="true">Aa</span>
+      </button>
     </div>
   </div>
-
-  <div class="settings-group">
-    <label class="settings-label" for="font-size-slider">Размер текста</label>
-    <div class="settings-slider-row">
-      <input type="range" id="font-size-slider" min="14" max="28" step="1" value="19">
-      <output class="settings-slider-val" id="font-size-val" for="font-size-slider">19px</output>
-    </div>
-  </div>
-
-  <div class="settings-group">
-    <label class="settings-label" for="width-slider">Ширина текста</label>
-    <div class="settings-slider-row">
-      <input type="range" id="width-slider" min="480" max="1100" step="20" value="760">
-      <output class="settings-slider-val" id="width-val" for="width-slider">760px</output>
-    </div>
-  </div>
-
-  <div class="settings-group">
-    <span class="settings-label">Выравнивание текста</span>
-    <div class="settings-btn-row" id="align-btns">
-      <button type="button" class="settings-btn active" data-align="left" aria-pressed="true">По левому</button>
-      <button type="button" class="settings-btn" data-align="justify" aria-pressed="false">По ширине</button>
-    </div>
-  </div>
-
-  <div class="settings-group">
-    <span class="settings-label">Анимация появления текста</span>
-    <div class="settings-btn-row">
-      <button type="button" class="settings-btn active" id="anim-on" aria-pressed="true">Включена</button>
-      <button type="button" class="settings-btn" id="anim-off" aria-pressed="false">Выключена</button>
-    </div>
-  </div>
-
-  <div class="settings-group settings-group-last">
-    <span class="settings-label">Эмоциональные блоки</span>
-    <div class="settings-btn-row">
-      <button type="button" class="settings-btn active" id="moments-on" aria-pressed="true">Карточки</button>
-      <button type="button" class="settings-btn" id="moments-off" aria-pressed="false">Обычный текст</button>
-    </div>
-  </div>
-</aside>
-
-<header class="site-header">
-  <a href="index.html" class="header-arc" id="header-home-link">Re:Zero · Арка 10</a>
-  <span class="header-title" id="header-title">Страна Короля Льва</span>
-  <span class="header-pov" id="pov-indicator">Тома 44–XX</span>
 </header>
 
-<section id="hero-section" class="hero-section" aria-live="polite">
-  <div class="arc-title-block">
-    <div class="arc-kanji">獅 子 王 の 国</div>
-    <div class="arc-label">Re:Zero — Жизнь с нуля в альтернативном мире</div>
-    <h1 class="arc-num">Арка 10</h1>
-    <div class="arc-title">«Страна Короля Льва»</div>
-    <div class="arc-tagline">Королевские Выборы. Предательство. Огонь.</div>
-    <a class="scroll-hint" href="#main-content">↓ К главам</a>
-    <div class="scroll-down" aria-hidden="true">
-      <div class="scroll-chevron"></div>
-      <div class="scroll-chevron scroll-chevron-secondary"></div>
-    </div>
-  </div>
-</section>
-
-<main id="main-content" tabindex="-1">
-  <div class="status-card" id="loading-state">
-    <p class="status-message">Загрузка оглавления…</p>
+<main id="main-content" class="bunko-main" tabindex="-1">
+  <div class="bunko-sheet loading-sheet">
+    <p class="loading-note">Загрузка оглавления…</p>
   </div>
 </main>
 
-<nav id="chapter-nav" class="nav-buttons" aria-label="Навигация по главам" hidden></nav>
+<button type="button" class="scroll-top-btn" id="scroll-top-btn" aria-label="Наверх" title="Наверх">
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M12 19V5M5 12l7-7 7 7"/>
+  </svg>
+</button>
+
+<!-- Quick-jump chapter drawer -->
+<div class="drawer-backdrop" id="chapter-drawer-backdrop"></div>
+<aside class="chapter-drawer" id="chapter-drawer" aria-label="Быстрый переход по главам" aria-hidden="true">
+  <div class="chapter-drawer__head">
+    <div>
+      <div class="chapter-drawer__kicker">Оглавление арки</div>
+      <h2 class="chapter-drawer__title">Страна Короля Льва</h2>
+    </div>
+    <button type="button" class="icon-close-btn" id="drawer-close-btn" aria-label="Закрыть оглавление">×</button>
+  </div>
+  <div class="chapter-drawer__search-wrap">
+    <input type="search" class="bunko-input" id="drawer-search" placeholder="Поиск главы…">
+  </div>
+  <nav class="chapter-drawer__list" id="chapter-drawer-list"></nav>
+</aside>
+
+<!-- Native Settings Dialog (Ayamatsu-inspired, tailored for Bunko) -->
+<dialog class="bunko-dialog settings-dialog" id="settings-dialog" aria-labelledby="settings-title"></dialog>
+
+<!-- Native Bookmarks Dialog -->
+<dialog class="bunko-dialog bookmarks-dialog" id="bookmarks-dialog" aria-labelledby="bookmarks-title"></dialog>
+
+<!-- Native Illustration Gallery Dialog -->
+<dialog class="bunko-dialog gallery-dialog" id="gallery-dialog" aria-labelledby="gallery-title"></dialog>
+
+<!-- Single Illustration Lightbox Dialog -->
+<dialog class="lightbox-dialog" id="lightbox-dialog" aria-label="Просмотр иллюстрации">
+  <div class="lightbox-inner">
+    <button type="button" class="lightbox-close" id="lightbox-close" aria-label="Закрыть просмотр">×</button>
+    <img id="lightbox-img" alt="">
+  </div>
+</dialog>
+
+<div id="site-toast" class="site-toast" role="status" aria-live="polite"></div>
 
 <noscript>
-  <div class="noscript-banner">
-    Для чтения глав требуется включённый JavaScript.
-  </div>
+  <div class="noscript-banner">Для чтения глав требуется включённый JavaScript.</div>
 </noscript>
 
 <script src="data/manifest.js" defer></script>
 <script src="assets/markdown-renderer.js" defer></script>
-<script src="assets/settings.js" defer></script>
 <script src="assets/effects.js" defer></script>
-<script src="assets/app.js" defer></script>
+<script src="assets/settings.js" defer></script>
 <script src="assets/bookmarks.js" defer></script>
+<script src="assets/app.js" defer></script>
 </body>
 </html>
