@@ -397,5 +397,7 @@ window.REZERO_REGISTER_CHAPTER("10-50", `
 — Та-да-дам! А вот и неповторимая я! — зашлась она насмешливым, отвратительным смехом.
 :::
 
+![](https://sun9-37.vkuserphoto.ru/s/v1/ig2/0Z6iujBjL5q5vdceMpRPQVqffieygJn-bQJI8SNSH7LyPj-JCjh3dcs7isDsnCr95JftTfwpq-QZfLlXcZ_-bsPoQ2TebA.jpg?quality=95&as=32x45,48x68,72x102,108x153,160x227,240x341,360x511,480x682,540x767,640x909,720x1023,1080x1534,1280x1818,1440x2045,1442x2048&from=bu&cs=1442x0)
+
 ---
 `);

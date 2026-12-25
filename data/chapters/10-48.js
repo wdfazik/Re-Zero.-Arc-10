@@ -423,5 +423,7 @@ window.REZERO_REGISTER_CHAPTER("10-48", `
 
 — {cult:Архиепископ Греха} {cult:Культа Ведьмы}, воплощение Похоти — Капелла Эмерада Лугуника… Помогите нам убить эту «тварь», что зовет себя нашей Мамой.
 
+![](https://sun9-72.vkuserphoto.ru/s/v1/ig2/B20cW0UtNfQINpKOjh6opdYS5Tu8XHgsDjBa04PFAkVF9oJZFLscqeuYnwE1mwRxEYWlJLAXpxwjiFvmlNVZVunhT--TFQ.jpg?quality=95&as=32x45,48x68,72x102,108x153,160x227,240x341,360x511,480x682,540x767,640x909,720x1023,1080x1534,1280x1818,1440x2045,1442x2048&from=bu&cs=1442x0)
+
 ---
 `);
